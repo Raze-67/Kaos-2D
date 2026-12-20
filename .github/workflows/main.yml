@@ -12,14 +12,11 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Install & Build Web
         run: |
           npm install
           npm run build
           npm install @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init "KaosApp" "com.kaos.app" --web-dir=dist
-          npx cap add android
           npx cap sync android
       - name: Build APK
         run: |
