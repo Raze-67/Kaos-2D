@@ -1,0 +1,6 @@
+{
+  "name": "KAOS",
+  "description": "لعبة باتل رويال تعليمية وتنافسية ثنائية الأبعاد بتصوير علوي مع مناطق متصلة ودمج المطرقتين الأسطوري.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

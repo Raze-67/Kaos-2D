@@ -1,0 +1,680 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.engine.GameEngine
+import com.example.model.EntityKind
+import com.example.model.GameHudState
+import com.example.ui.theme.KaosDangerRed
+import com.example.ui.theme.KaosElectricCyan
+import com.example.ui.theme.KaosEmerald
+import com.example.ui.theme.KaosGold
+import com.example.ui.theme.KaosGoldBright
+import com.example.ui.theme.KaosIceWhite
+import com.example.ui.theme.KaosNavyDeep
+import com.example.ui.theme.KaosRoyalBlue
+import com.example.ui.theme.KaosShieldBlue
+import com.example.ui.theme.KaosTigerYellow
+import com.example.ui.weaponDrawableRes
+
+@Composable
+fun GameHudOverlay(
+    engine: GameEngine,
+    hud: GameHudState,
+    frameTick: Long,
+    onSelectWeapon: (Int) -> Unit,
+    onJump: () -> Unit,
+    onToggleCrouch: () -> Unit,
+    onToggleCamera: () -> Unit,
+    onExitToLobby: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        // === TOP LEFT: Zone, Alive, Kills, Exit ===
+        Row(
+            modifier = Modifier.align(Alignment.TopStart),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconButton(
+                onClick = onExitToLobby,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xBB071120))
+                    .testTag("exit_match_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "خروج للوبي",
+                    tint = KaosIceWhite,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            HudBadge(
+                icon = Icons.Rounded.Groups,
+                value = "${hud.aliveCount}",
+                label = "باقي",
+                accent = KaosElectricCyan,
+            )
+            HudBadge(
+                icon = Icons.Rounded.GpsFixed,
+                value = "${hud.kills}",
+                label = "إقصاء",
+                accent = KaosGold,
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xBB071120))
+                    .border(1.dp, hud.currentZone.color.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = hud.currentZone.labelAr,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = hud.currentZone.color,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xDD071120))
+                    .border(1.5.dp, KaosGoldBright, RoundedCornerShape(50))
+                    .clickable { onToggleCamera() }
+                    .padding(horizontal = 12.dp)
+                    .testTag("toggle_camera_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Visibility,
+                    contentDescription = "تبديل المنظور",
+                    tint = KaosGoldBright,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = hud.cameraMode.labelAr,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KaosGoldBright,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // === TOP CENTER: Global Announcements (Golden Skin / Mythic Hammer / Boss) ===
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AnimatedVisibility(
+                visible = hud.banner != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                hud.banner?.let { b ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xDD071120))
+                            .border(2.dp, b.accentColor, RoundedCornerShape(50))
+                            .padding(horizontal = 18.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = b.text,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = b.accentColor,
+                        )
+                    }
+                }
+            }
+
+            if (hud.isFusing) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(KaosGold)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "الدمج الأسطوري: ${hud.fusionTimeRemaining.toInt()}ث",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = KaosNavyDeep,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            } else if (hud.mythicPowerRemaining > 0f) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(KaosElectricCyan)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "قوة الصواعق الأسطورية: ${hud.mythicPowerRemaining.toInt()}ث",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = KaosNavyDeep,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            } else if (hud.inStorm) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(KaosDangerRed)
+                        .padding(horizontal = 14.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = "خارج المنطقة الآمنة! عد للقلعة!",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
+            }
+
+            hud.feedbackFlashText?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = KaosGoldBright,
+                )
+            }
+        }
+
+        // === TOP RIGHT: Compact Live MiniMap + Hammer Indicators ===
+        Column(
+            modifier = Modifier.align(Alignment.TopEnd),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MiniMap(
+                engine = engine,
+                frameTick = frameTick,
+                modifier = Modifier.size(96.dp),
+            )
+            // Hammer collection icons
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusChip(
+                    label = "الزرقاء",
+                    active = hud.hasBlueHammer || hud.hasMythicHammer,
+                    color = KaosElectricCyan,
+                )
+                StatusChip(
+                    label = "السوداء",
+                    active = hud.hasBlackHammer || hud.hasMythicHammer,
+                    color = KaosTigerYellow,
+                )
+            }
+            if (hud.hasGoldenSkinActive) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KaosGold.copy(alpha = 0.25f))
+                        .border(1.dp, KaosGoldBright, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KaosGoldBright, modifier = Modifier.size(12.dp))
+                    Text("السكن الذهبي", style = MaterialTheme.typography.labelSmall, color = KaosGoldBright, fontSize = 10.sp)
+                }
+            }
+        }
+
+        // === BOTTOM CENTER: HP / Shield + Visual 5-Slot Weapon Hotbar + Jump & Crouch Right Underneath ===
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // Active status pills
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (hud.xrayActive) {
+                    EffectChip("X-Ray ${hud.xrayRemaining.toInt()}ث", Icons.Rounded.Visibility, KaosElectricCyan)
+                }
+                if (hud.doubleFireActive) {
+                    EffectChip("دبل طلق ×2 ${hud.doubleFireRemaining.toInt()}ث", Icons.Rounded.Speed, KaosGoldBright)
+                }
+                if (hud.clutchModeActive) {
+                    EffectChip("إيم تاريخي!", Icons.Rounded.GpsFixed, Color(0xFFFFB703))
+                }
+                if (hud.energyShieldActive) {
+                    EffectChip("درع طاقة 100%", Icons.Rounded.Shield, KaosElectricCyan)
+                } else if (hud.reductionShieldActive) {
+                    EffectChip("درع 75%", Icons.Rounded.Shield, KaosGold)
+                }
+                if (hud.stealthRemaining > 0f) {
+                    EffectChip("اختفاء ${hud.stealthRemaining.toInt()}ث", Icons.Rounded.VisibilityOff, Color(0xFF818CF8))
+                }
+                if (hud.speedBoostRemaining > 0f) {
+                    EffectChip("سرعة!", Icons.Rounded.Bolt, KaosElectricCyan)
+                }
+                if (hud.isCrouching) {
+                    EffectChip("منحني", Icons.Rounded.KeyboardDoubleArrowDown, KaosTigerYellow)
+                }
+            }
+
+            // Shield & HP Bars
+            Column(
+                modifier = Modifier
+                    .width(248.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xCC071120))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                BarMeter(
+                    label = "الدرع",
+                    value = hud.shield,
+                    max = hud.maxShield,
+                    fillColor = KaosShieldBlue,
+                )
+                BarMeter(
+                    label = "الصحة",
+                    value = hud.hp,
+                    max = hud.maxHp,
+                    fillColor = if (hud.hp > 35f) KaosEmerald else KaosDangerRed,
+                )
+            }
+
+            // 5 Visual Weapon & Item Slots (real transparent PNG sprites!)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (index in 0 until GameEngine.MAX_WEAPON_SLOTS) {
+                    val weapon = hud.weaponSlots.getOrNull(index)
+                    if (weapon != null) {
+                        val isConsumable = weapon.type.isConsumable
+                        val selected = !isConsumable && index == hud.activeWeaponIndex
+                        val borderCol = when {
+                            isConsumable -> weapon.rarity.color.takeIf { weapon.type.grantsEnergyShieldSec > 0f }
+                                ?: if (weapon.type.hpRestore > 0f) KaosEmerald else KaosShieldBlue
+                            hud.hasGoldenSkinActive -> KaosGoldBright
+                            else -> weapon.rarity.color
+                        }
+                        val spriteRes = weaponDrawableRes(weapon.type, weapon.rarity)
+                        Box(
+                            modifier = Modifier
+                                .width(62.dp)
+                                .height(54.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    if (selected) Color(0xEE1A3C6E)
+                                    else if (isConsumable) Color(0xCC091D2E)
+                                    else Color(0xBB071120),
+                                )
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.3.dp,
+                                    color = if (selected) borderCol else borderCol.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(11.dp),
+                                )
+                                .clickable { onSelectWeapon(index) }
+                                .testTag("weapon_slot_$index"),
+                        ) {
+                            // Weapon / Item image centered cleanly
+                            if (spriteRes != null) {
+                                Image(
+                                    painter = painterResource(id = spriteRes),
+                                    contentDescription = weapon.type.labelAr,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(top = 6.dp, bottom = 14.dp, start = 4.dp, end = 4.dp)
+                                        .fillMaxSize(),
+                                )
+                            }
+                            // Slot number pill (top-start)
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) KaosGoldBright else Color.White.copy(alpha = 0.65f),
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                            // Ammo / stack badge (top-end)
+                            Text(
+                                text = if (weapon.type.maxAmmo == -1) "∞" else if (isConsumable) "×${weapon.ammo}" else "${weapon.ammo}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isConsumable) Color.White else borderCol,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                            // Short Arabic label strip at bottom
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(if (selected) borderCol.copy(alpha = 0.30f) else Color(0x66000000))
+                                    .padding(vertical = 1.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = weapon.type.shortLabelAr,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.86f),
+                                    fontSize = 8.5.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(54.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Color(0x55071120))
+                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(11.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0x55FFFFFF),
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Directly underneath the weapon slots: JUMP & CROUCH (Walk-Crouched) buttons!
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val jumpReady = !hud.isJumping && hud.jumpCooldownFraction <= 0f
+                Row(
+                    modifier = Modifier
+                        .width(116.dp)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            when {
+                                hud.isJumping -> KaosElectricCyan
+                                jumpReady -> Color(0xDD0C3B5E)
+                                else -> Color(0x880B1C36)
+                            },
+                        )
+                        .border(
+                            width = if (jumpReady || hud.isJumping) 2.dp else 1.dp,
+                            color = if (jumpReady || hud.isJumping) KaosElectricCyan else Color(0x44FFFFFF),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                        .clickable(enabled = jumpReady) { onJump() }
+                        .testTag("jump_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardDoubleArrowUp,
+                        contentDescription = "قفز",
+                        tint = if (hud.isJumping) KaosNavyDeep else KaosElectricCyan,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (hud.isJumping) "في الهواء" else "قفز",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (hud.isJumping) KaosNavyDeep else Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .width(122.dp)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (hud.isCrouching) KaosTigerYellow else Color(0xDD1A2438),
+                        )
+                        .border(
+                            width = if (hud.isCrouching) 2.2.dp else 1.4.dp,
+                            color = if (hud.isCrouching) Color.White else KaosTigerYellow.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                        .clickable { onToggleCrouch() }
+                        .testTag("crouch_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardDoubleArrowDown,
+                        contentDescription = if (hud.isCrouching) "وقوف" else "مشي منحني",
+                        tint = if (hud.isCrouching) KaosNavyDeep else KaosTigerYellow,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (hud.isCrouching) "منحني (قف)" else "انحناء",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (hud.isCrouching) KaosNavyDeep else Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniMap(
+    engine: GameEngine,
+    frameTick: Long,
+    modifier: Modifier = Modifier,
+) {
+    val tick = frameTick
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xCC071120))
+            .border(1.5.dp, KaosElectricCyan.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+            if (tick < 0L) return@Canvas
+            val s = size.width / GameEngine.WORLD_SIZE
+            // Zone dots/regions
+            drawRect(KaosRoyalBlue.copy(alpha = 0.55f), Offset(1010f * s, 1010f * s), androidx.compose.ui.geometry.Size(580f * s, 580f * s))
+            drawRect(Color(0xFF16A34A).copy(alpha = 0.55f), Offset(960f * s, 1840f * s), androidx.compose.ui.geometry.Size(680f * s, 360f * s))
+            drawRect(KaosElectricCyan.copy(alpha = 0.45f), Offset(940f * s, 360f * s), androidx.compose.ui.geometry.Size(720f * s, 380f * s))
+            drawRect(KaosTigerYellow.copy(alpha = 0.55f), Offset(1860f * s, 1060f * s), androidx.compose.ui.geometry.Size(460f * s, 480f * s))
+
+            // Storm circle
+            drawCircle(
+                color = Color.White.copy(alpha = 0.7f),
+                radius = engine.stormRadius * s,
+                center = Offset(engine.stormCenterX * s, engine.stormCenterY * s),
+                style = Stroke(width = 1.5f),
+            )
+
+            // Scientist chest radar!
+            if (engine.player?.heroClass?.chestRadar == true) {
+                engine.chests.filter { !it.opened }.forEach { ch ->
+                    drawCircle(KaosGoldBright, 2.2f, Offset(ch.x * s, ch.y * s))
+                }
+            }
+
+            // Boss dot
+            engine.boss?.takeIf { it.alive }?.let { b ->
+                drawCircle(KaosTigerYellow, 4f, Offset(b.x * s, b.y * s))
+            }
+
+            // Enemy bots
+            engine.combatants.filter { it.alive && it.kind == EntityKind.BOT && it.stealthTimer <= 0f }.forEach { bot ->
+                drawCircle(KaosDangerRed, 2.5f, Offset(bot.x * s, bot.y * s))
+            }
+
+            // Player dot
+            engine.player?.takeIf { it.alive }?.let { p ->
+                drawCircle(Color.White, 4.2f, Offset(p.x * s, p.y * s))
+                drawCircle(KaosElectricCyan, 2.6f, Offset(p.x * s, p.y * s))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudBadge(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String,
+    label: String,
+    accent: Color,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xCC071120))
+            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(16.dp))
+        Text(value, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = accent, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun StatusChip(label: String, active: Boolean, color: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) color else Color(0x88071120))
+            .border(1.dp, if (active) Color.White else color.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) KaosNavyDeep else Color.White.copy(alpha = 0.55f),
+            fontSize = 10.sp,
+        )
+    }
+}
+
+@Composable
+private fun EffectChip(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.25f))
+            .border(1.dp, color, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+        Text(text, style = MaterialTheme.typography.labelSmall, color = color, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun BarMeter(label: String, value: Float, max: Float, fillColor: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = value.toInt().toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            modifier = Modifier.width(26.dp),
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(8.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x55FFFFFF)),
+        ) {
+            val frac = (value / max.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(frac)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(fillColor),
+            )
+        }
+        Spacer(modifier = Modifier.width(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = fillColor,
+            fontSize = 10.sp,
+        )
+    }
+}

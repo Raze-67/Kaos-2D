@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player profile and preferences for KAOS.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "name": { "type": "string", "description": "Player display name." },
+        "wins": { "type": "integer", "description": "Total victories." },
+        "matchesPlayed": { "type": "integer", "description": "Total matches played." },
+        "unlockedGoldenSkin": { "type": "boolean", "description": "Whether the mythic golden skin is unlocked." },
+        "equipGoldenSkin": { "type": "boolean", "description": "Whether the golden skin is equipped." },
+        "selectedHero": { "type": "string", "description": "Selected hero class ID." },
+        "selectedSubject": { "type": "string", "description": "Selected quiz subject enum name." },
+        "selectedSemester": { "type": "string", "description": "Selected semester enum name." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "wins", "matchesPlayed", "unlockedGoldenSkin", "equipGoldenSkin", "selectedHero", "selectedSubject", "selectedSemester", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public leaderboard ranking row without any private PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "heroClass": { "type": "string" },
+        "wins": { "type": "integer" },
+        "matchesPlayed": { "type": "integer" },
+        "hasGoldenSkin": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "heroClass", "wins", "matchesPlayed", "hasGoldenSkin", "updatedAt"]
+    },
+    "LobbyRoom": {
+      "title": "LobbyRoom",
+      "description": "Shared online lobby room for gathering players before starting a match.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "code": { "type": "string" },
+        "subject": { "type": "string" },
+        "semester": { "type": "string" },
+        "status": { "type": "string", "enum": ["waiting", "started", "closed"] },
+        "maxPlayers": { "type": "integer" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "memberNames": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostId", "hostName", "code", "subject", "semester", "status", "maxPlayers", "memberUids", "memberNames", "createdAt", "updatedAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-scoped player profile."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public read-only global leaderboard written only by each player for their own UID."
+    },
+    "/lobbies/{lobbyId}": {
+      "schema": { "$ref": "#/entities/LobbyRoom" },
+      "description": "Shared waiting rooms readable while waiting or by joined members."
+    }
+  }
+}

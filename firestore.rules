@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'name', 'wins', 'matchesPlayed',
+          'unlockedGoldenSkin', 'equipGoldenSkin',
+          'selectedHero', 'selectedSubject', 'selectedSemester',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'wins', 'matchesPlayed',
+          'unlockedGoldenSkin', 'equipGoldenSkin',
+          'selectedHero', 'selectedSubject', 'selectedSemester',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 24
+        && data.wins is int && data.wins >= 0 && data.wins <= 1000000
+        && data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 1000000
+        && data.unlockedGoldenSkin is bool
+        && data.equipGoldenSkin is bool
+        && data.selectedHero is string && data.selectedHero.size() >= 1 && data.selectedHero.size() <= 32
+        && data.selectedSubject is string && data.selectedSubject.size() >= 1 && data.selectedSubject.size() <= 32
+        && data.selectedSemester is string && data.selectedSemester.size() >= 1 && data.selectedSemester.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'heroClass', 'wins',
+          'matchesPlayed', 'hasGoldenSkin', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'heroClass', 'wins',
+          'matchesPlayed', 'hasGoldenSkin', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24
+        && data.heroClass is string && data.heroClass.size() >= 1 && data.heroClass.size() <= 32
+        && data.wins is int && data.wins >= 0 && data.wins <= 1000000
+        && data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 1000000
+        && data.hasGoldenSkin is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLobbyRoom(data) {
+      return data.keys().hasAll([
+          'hostId', 'hostName', 'code', 'subject', 'semester',
+          'status', 'maxPlayers', 'memberUids', 'memberNames',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hostId', 'hostName', 'code', 'subject', 'semester',
+          'status', 'maxPlayers', 'memberUids', 'memberNames',
+          'createdAt', 'updatedAt'
+        ])
+        && data.hostId is string && data.hostId.size() > 0 && data.hostId.size() <= 128
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 8
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 32
+        && data.semester is string && data.semester.size() >= 1 && data.semester.size() <= 32
+        && data.status is string && data.status in ['waiting', 'started', 'closed']
+        && data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 10
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= data.maxPlayers
+        && data.memberNames is list && data.memberNames.size() == data.memberUids.size()
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Private per-user profile (owner only)
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'wins', 'matchesPlayed',
+          'unlockedGoldenSkin', 'equipGoldenSkin',
+          'selectedHero', 'selectedSubject', 'selectedSemester',
+          'updatedAt'
+        ]);
+      allow delete: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId;
+    }
+
+    // Public leaderboard (signed-in read, owner-only write, no PII)
+    match /leaderboard/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidLeaderboardEntry(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidLeaderboardEntry(incoming())
+        && incoming().userId == existing().userId
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'heroClass', 'wins',
+          'matchesPlayed', 'hasGoldenSkin', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId;
+    }
+
+    // Shared online lobbies (query-aligned: waiting rooms or joined member)
+    match /lobbies/{lobbyId} {
+      allow get: if isSignedIn()
+        && isValidId(lobbyId)
+        && (existing().status == 'waiting' || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn()
+        && (existing().status == 'waiting' || request.auth.uid in existing().memberUids);
+      allow create: if isSignedIn()
+        && isValidId(lobbyId)
+        && isValidLobbyRoom(incoming())
+        && incoming().hostId == request.auth.uid
+        && request.auth.uid in incoming().memberUids
+        && incoming().memberUids.size() == 1
+        && incoming().status == 'waiting'
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn()
+        && isValidId(lobbyId)
+        && isValidLobbyRoom(incoming())
+        && incoming().hostId == existing().hostId
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && (
+          (request.auth.uid == existing().hostId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'subject', 'semester', 'status', 'memberUids', 'memberNames', 'updatedAt'
+            ]))
+          || (request.auth.uid != existing().hostId
+            && existing().status == 'waiting'
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'memberNames', 'updatedAt'
+            ]))
+        );
+      allow delete: if isSignedIn()
+        && isValidId(lobbyId)
+        && existing().hostId == request.auth.uid;
+    }
+  }
+}
