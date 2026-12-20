@@ -12,6 +12,7 @@ import com.example.data.handleFirestoreError
 import com.example.engine.GameEngine
 import com.example.model.AppScreen
 import com.example.model.BackAccessory
+import com.example.model.Difficulty
 import com.example.model.GameHudState
 import com.example.model.HeroClass
 import com.example.model.MatchResult
@@ -118,6 +119,7 @@ class GameViewModel(
     private var lastSubject = Subject.SCIENCE
     private var lastSemester = Semester.FIRST
     private var lastEquipGolden = false
+    private var lastDifficulty = Difficulty.EASY
 
     init {
         if (repository != null && isCloudSignedIn) {
@@ -289,11 +291,13 @@ class GameViewModel(
         subject: Subject,
         semester: Semester,
         equipGolden: Boolean,
+        difficulty: Difficulty = Difficulty.EASY,
     ) {
         lastHero = hero
         lastSubject = subject
         lastSemester = semester
         lastEquipGolden = equipGolden
+        lastDifficulty = difficulty
         if (repository != null && isCloudSignedIn) {
             viewModelScope.launch {
                 repository.saveLobbySelections(hero, subject, semester, equipGolden)
@@ -317,6 +321,7 @@ class GameViewModel(
             subject = subject,
             semester = semester,
             equipGoldenSkin = equipGolden,
+            difficulty = difficulty,
         )
         _hudState.value = engine.buildHudSnapshot()
         _screen.value = AppScreen.PLAYING
@@ -328,6 +333,7 @@ class GameViewModel(
             subject = lastSubject,
             semester = lastSemester,
             equipGolden = lastEquipGolden || profile.value.unlockedGoldenSkin,
+            difficulty = lastDifficulty,
         )
     }
 

@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.Difficulty
 import com.example.model.Question
 import com.example.model.Semester
 import com.example.model.Subject
@@ -205,21 +206,72 @@ object QuestionBank {
         Question("en9", Subject.ENGLISH, Semester.THIRD, "عكس كلمة (Strong) هو:", listOf("Weak", "Tall", "Smart", "Brave"), 0, 2),
     )
 
-    private val allQuestions: List<Question> = nafsScienceQuestions + otherSubjectQuestions
+    private val easyScienceQuestions: List<Question> = listOf(
+        Question("es_01", Subject.SCIENCE, Semester.FIRST, "عند أي درجة مئوية يغلي الماء النقي؟", listOf("50°م", "100°م", "0°م", "20°م"), 1, 0),
+        Question("es_02", Subject.SCIENCE, Semester.FIRST, "ما الغاز الذي تتنفسه الكائنات الحية وتحتاج إليه للحياة؟", listOf("الأكسجين", "النيتروجين", "الهيليوم", "الأرجون"), 0, 1),
+        Question("es_03", Subject.SCIENCE, Semester.FIRST, "أي عضو يضخ الدم إلى جميع أجزاء الجسم؟", listOf("الرئة", "القلب", "المعدة", "الكبد"), 1, 0),
+        Question("es_04", Subject.SCIENCE, Semester.FIRST, "ما المصدر الرئيسي للضوء والحرارة على كوكب الأرض؟", listOf("القمر", "النجوم البعيدة", "الشمس", "السحاب"), 2, 0),
+        Question("es_05", Subject.SCIENCE, Semester.FIRST, "ماذا تسمى حالة الماء عندما يتجمد؟", listOf("سائلة", "غازية", "صلبة", "بلازما"), 2, 0),
+        Question("es_06", Subject.SCIENCE, Semester.FIRST, "أي جزء من النبات يمتص الماء والأملاح من التربة؟", listOf("الجذور", "الأوراق", "الأزهار", "الثمار"), 0, 1),
+        Question("es_07", Subject.SCIENCE, Semester.SECOND, "كم عدد كواكب المجموعة الشمسية؟", listOf("7 كواكب", "8 كواكب", "9 كواكب", "6 كواكب"), 1, 2),
+        Question("es_08", Subject.SCIENCE, Semester.SECOND, "ماذا يصنع النبات خلال عملية البناء الضوئي باستخدام الشمس؟", listOf("الغذاء والأكسجين", "الملح والماء", "الحرارة فقط", "التراب"), 0, 1),
+        Question("es_09", Subject.SCIENCE, Semester.SECOND, "أي مادة ينجذب إليها المغناطيس بقوة؟", listOf("الخشب", "البلاستيك", "الحديد", "الزجاج"), 2, 3),
+        Question("es_10", Subject.SCIENCE, Semester.SECOND, "ماذا يحدث للماء عند تسخينه حتى الغليان؟", listOf("يتحول إلى ثلج", "يتحول إلى بخار", "يتجمد فوراً", "يبقى صلباً"), 1, 0),
+        Question("es_11", Subject.SCIENCE, Semester.SECOND, "ما الذي يسبب الليل والنهار على الأرض؟", listOf("دوران الأرض حول محورها", "حركة السحاب", "سقوط المطر", "دوران المريخ"), 0, 1),
+        Question("es_12", Subject.SCIENCE, Semester.THIRD, "أي حيوان يُعد من الثدييات؟", listOf("الحوت", "التمساح", "السمكة الذهبية", "الضفدع"), 0, 2),
+        Question("es_13", Subject.SCIENCE, Semester.THIRD, "ما الوحدة التي نستخدمها لقياس طول قلم رصاص؟", listOf("السنتيمتر", "اللتر", "الدرجة المئوية", "الثانية"), 0, 1),
+        Question("es_14", Subject.SCIENCE, Semester.THIRD, "أي من الأشياء التالية يوصّل الكهرباء؟", listOf("المطاط", "الخشب الجاف", "النحاس", "البلاستيك"), 2, 1),
+        Question("es_15", Subject.SCIENCE, Semester.THIRD, "ما الذي يساعدنا على رؤية الأشياء من حولنا؟", listOf("الصوت", "الضوء", "الرياح", "الجاذبية"), 1, 0),
+        Question("es_16", Subject.SCIENCE, Semester.THIRD, "ما الغاز الذي تمتصه النباتات لصنع غذائها؟", listOf("ثاني أكسيد الكربون", "الهيليوم", "الأرجون", "الهيدروجين"), 0, 1),
+    )
+
+    private val allQuestions: List<Question> = easyScienceQuestions + nafsScienceQuestions + otherSubjectQuestions
 
     fun nafsScienceCount(): Int = nafsScienceQuestions.size
 
-    fun pickQuestion(subject: Subject, semester: Semester, excludeIds: Set<String> = emptySet()): Question {
+    fun pickQuestion(
+        subject: Subject,
+        semester: Semester,
+        excludeIds: Set<String> = emptySet(),
+        difficulty: Difficulty = Difficulty.MEDIUM,
+    ): Question {
+        if (subject == Subject.SCIENCE) {
+            val basePool = when (difficulty) {
+                Difficulty.EASY -> {
+                    val starter = easyScienceQuestions.filter { it.id !in excludeIds }
+                    val simpleNafs = nafsScienceQuestions.filter { it.prompt.length <= 50 && it.id !in excludeIds }
+                    (starter + simpleNafs).ifEmpty { easyScienceQuestions }
+                }
+                Difficulty.MEDIUM -> {
+                    val exact = nafsScienceQuestions.filter { it.semester == semester && it.id !in excludeIds }
+                    val anyNafs = nafsScienceQuestions.filter { it.id !in excludeIds }
+                    exact.ifEmpty { anyNafs }.ifEmpty { nafsScienceQuestions }
+                }
+                Difficulty.HARD -> {
+                    val tough = nafsScienceQuestions.filter {
+                        (it.prompt.length >= 56 || it.id.startsWith("n4_") || it.id.startsWith("n5_")) && it.id !in excludeIds
+                    }
+                    tough.ifEmpty { nafsScienceQuestions.filter { it.id !in excludeIds } }.ifEmpty { nafsScienceQuestions }
+                }
+            }
+            return basePool[Random.nextInt(basePool.size)]
+        }
+
         val exactPool = allQuestions.filter {
             it.subject == subject && it.semester == semester && it.id !in excludeIds
         }
         val subjectPool = allQuestions.filter { it.subject == subject && it.id !in excludeIds }
         val fallbackPool = allQuestions.filter { it.subject == subject }
-        val pool = when {
+        val rawPool = when {
             exactPool.isNotEmpty() -> exactPool
             subjectPool.isNotEmpty() -> subjectPool
             else -> fallbackPool
         }
-        return pool[Random.nextInt(pool.size)]
+        val filtered = when (difficulty) {
+            Difficulty.EASY -> rawPool.sortedBy { it.prompt.length }.take(maxOf(2, rawPool.size / 2 + 1))
+            Difficulty.MEDIUM -> rawPool
+            Difficulty.HARD -> rawPool.sortedByDescending { it.prompt.length }.take(maxOf(2, rawPool.size / 2 + 1))
+        }
+        return filtered[Random.nextInt(filtered.size)]
     }
 }

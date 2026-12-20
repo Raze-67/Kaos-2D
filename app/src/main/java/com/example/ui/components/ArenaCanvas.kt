@@ -117,58 +117,95 @@ fun ArenaCanvas(
                 style = Stroke(width = 16f),
             )
 
-            // 1b. Culled Biome Props (Forest Trees, Desert Dunes, Oases, Ancient Ruin Pillars)
-            val viewLeft = engine.cameraX - size.width * 0.65f - 220f
-            val viewRight = engine.cameraX + size.width * 0.65f + 220f
-            val viewTop = engine.cameraY - size.height * 0.65f - 220f
-            val viewBottom = engine.cameraY + size.height * 0.65f + 220f
+            // 1b. Culled Biome Props — Layer A: Ground-level Water Lakes, Oases & Wooden Bridges (drawn beneath characters!)
+            val viewLeft = engine.cameraX - size.width * 0.65f - 320f
+            val viewRight = engine.cameraX + size.width * 0.65f + 320f
+            val viewTop = engine.cameraY - size.height * 0.65f - 320f
+            val viewBottom = engine.cameraY + size.height * 0.65f + 320f
+
+            // First pass: Shimmering Blue Water Lakes & Desert Oases
+            engine.mapProps.forEach { prop ->
+                if (prop.x < viewLeft || prop.x > viewRight || prop.y < viewTop || prop.y > viewBottom) return@forEach
+                when (prop.kind) {
+                    MapPropKind.WATER_LAKE -> drawAnimatedWaterLake(prop.x, prop.y, prop.radius, engine.worldTime, prop.variant)
+                    MapPropKind.OASIS_POOL -> drawAnimatedOasisPool(prop.x, prop.y, prop.radius, engine.worldTime, prop.variant)
+                    else -> {}
+                }
+            }
+
+            // Second pass: Wooden Plank Bridges crossing OVER the blue lakes!
+            engine.mapProps.forEach { prop ->
+                if (prop.x < viewLeft || prop.x > viewRight || prop.y < viewTop || prop.y > viewBottom) return@forEach
+                when (prop.kind) {
+                    MapPropKind.WOOD_BRIDGE_H -> drawWoodenBridge(prop.x, prop.y, prop.radius, horizontal = true)
+                    MapPropKind.WOOD_BRIDGE_V -> drawWoodenBridge(prop.x, prop.y, prop.radius, horizontal = false)
+                    else -> {}
+                }
+            }
+
+            // Third pass: Elevated Nature Props (Oak Trees, Pine Trees, Boulders, Dunes, Ruin Pillars)
             engine.mapProps.forEach { prop ->
                 if (prop.x < viewLeft || prop.x > viewRight || prop.y < viewTop || prop.y > viewBottom) return@forEach
                 when (prop.kind) {
                     MapPropKind.FOREST_TREE -> {
                         val sway = sin(engine.worldTime * 1.8f + prop.variant * 1.3f) * 3.5f
                         drawOval(
-                            color = Color(0x44000000),
-                            topLeft = Offset(prop.x - prop.radius * 0.9f + 8f, prop.y - prop.radius * 0.6f + 12f),
-                            size = Size(prop.radius * 1.8f, prop.radius * 1.3f),
+                            color = Color(0x3D000000),
+                            topLeft = Offset(prop.x - prop.radius * 0.92f + 10f, prop.y - prop.radius * 0.62f + 14f),
+                            size = Size(prop.radius * 1.84f, prop.radius * 1.34f),
                         )
-                        drawCircle(Color(0xFF14532D), prop.radius * 0.96f, Offset(prop.x + sway * 0.5f, prop.y))
-                        drawCircle(Color(0xFF16A34A), prop.radius * 0.72f, Offset(prop.x - prop.radius * 0.14f + sway, prop.y - prop.radius * 0.14f))
-                        drawCircle(Color(0xFF4ADE80), prop.radius * 0.36f, Offset(prop.x - prop.radius * 0.24f + sway, prop.y - prop.radius * 0.24f))
+                        drawCircle(Color(0xFF15803D), prop.radius * 0.98f, Offset(prop.x + sway * 0.4f, prop.y))
+                        drawCircle(Color(0xFF22C55E), prop.radius * 0.76f, Offset(prop.x - prop.radius * 0.14f + sway, prop.y - prop.radius * 0.14f))
+                        drawCircle(Color(0xFF86EFAC), prop.radius * 0.36f, Offset(prop.x - prop.radius * 0.25f + sway, prop.y - prop.radius * 0.24f))
+                    }
+                    MapPropKind.PINE_TREE -> {
+                        val sway = sin(engine.worldTime * 1.6f + prop.variant * 1.7f) * 2.8f
+                        drawOval(
+                            color = Color(0x3B000000),
+                            topLeft = Offset(prop.x - prop.radius * 0.78f + 10f, prop.y - prop.radius * 0.52f + 14f),
+                            size = Size(prop.radius * 1.56f, prop.radius * 1.1f),
+                        )
+                        drawCircle(Color(0xFF065F46), prop.radius * 0.88f, Offset(prop.x + sway * 0.3f, prop.y))
+                        drawCircle(Color(0xFF059669), prop.radius * 0.64f, Offset(prop.x + sway * 0.6f, prop.y - prop.radius * 0.08f))
+                        drawCircle(Color(0xFF10B981), prop.radius * 0.42f, Offset(prop.x - prop.radius * 0.08f + sway, prop.y - prop.radius * 0.14f))
+                        drawCircle(Color(0xFF6EE7B7), prop.radius * 0.18f, Offset(prop.x - prop.radius * 0.12f + sway, prop.y - prop.radius * 0.18f))
+                    }
+                    MapPropKind.BOULDER_ROCK -> {
+                        drawOval(
+                            color = Color(0x40000000),
+                            topLeft = Offset(prop.x - prop.radius * 1.02f + 8f, prop.y - prop.radius * 0.65f + 10f),
+                            size = Size(prop.radius * 2.04f, prop.radius * 1.4f),
+                        )
+                        drawOval(
+                            color = Color(0xFF475569),
+                            topLeft = Offset(prop.x - prop.radius * 0.96f, prop.y - prop.radius * 0.72f),
+                            size = Size(prop.radius * 1.92f, prop.radius * 1.44f),
+                        )
+                        drawOval(
+                            color = Color(0xFF94A3B8),
+                            topLeft = Offset(prop.x - prop.radius * 0.72f, prop.y - prop.radius * 0.62f),
+                            size = Size(prop.radius * 1.25f, prop.radius * 0.86f),
+                        )
+                        drawOval(
+                            color = Color(0xFFCBD5E1).copy(alpha = 0.7f),
+                            topLeft = Offset(prop.x - prop.radius * 0.5f, prop.y - prop.radius * 0.5f),
+                            size = Size(prop.radius * 0.56f, prop.radius * 0.34f),
+                        )
                     }
                     MapPropKind.DESERT_DUNE -> {
                         drawOval(
-                            color = Color(0x66B45309),
+                            color = Color(0x55B45309),
                             topLeft = Offset(prop.x - prop.radius * 1.25f, prop.y - prop.radius * 0.55f + 8f),
                             size = Size(prop.radius * 2.5f, prop.radius * 1.1f),
                         )
                         drawOval(
                             brush = Brush.linearGradient(
-                                colors = listOf(Color(0xFFFDE68A), Color(0xFFD97706)),
+                                colors = listOf(Color(0xFFFEF08A), Color(0xFFF59E0B)),
                                 start = Offset(prop.x - prop.radius, prop.y - prop.radius * 0.4f),
                                 end = Offset(prop.x + prop.radius, prop.y + prop.radius * 0.4f),
                             ),
                             topLeft = Offset(prop.x - prop.radius * 1.2f, prop.y - prop.radius * 0.5f),
                             size = Size(prop.radius * 2.4f, prop.radius),
-                        )
-                    }
-                    MapPropKind.OASIS_POOL -> {
-                        val ripple = 0.5f + 0.5f * sin(engine.worldTime * 3.2f + prop.variant)
-                        drawOval(Color(0xFFFCD34D).copy(alpha = 0.45f), Offset(prop.x - prop.radius * 1.18f, prop.y - prop.radius * 0.88f), Size(prop.radius * 2.36f, prop.radius * 1.76f))
-                        drawOval(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color(0xFF22D3EE), Color(0xFF0284C7)),
-                                center = Offset(prop.x, prop.y),
-                                radius = prop.radius,
-                            ),
-                            topLeft = Offset(prop.x - prop.radius, prop.y - prop.radius * 0.72f),
-                            size = Size(prop.radius * 2f, prop.radius * 1.44f),
-                        )
-                        drawOval(
-                            color = Color.White.copy(alpha = 0.35f + ripple * 0.25f),
-                            topLeft = Offset(prop.x - prop.radius * (0.45f + ripple * 0.16f), prop.y - prop.radius * (0.28f + ripple * 0.1f)),
-                            size = Size(prop.radius * (0.9f + ripple * 0.32f), prop.radius * (0.56f + ripple * 0.2f)),
-                            style = Stroke(width = 2.5f),
                         )
                     }
                     MapPropKind.RUIN_PILLAR -> {
@@ -179,6 +216,7 @@ fun ArenaCanvas(
                         drawCircle(Color(0xFF64748B), prop.radius * 0.78f, Offset(prop.x, prop.y), style = Stroke(width = 3f))
                         drawCircle(KaosElectricCyan.copy(alpha = 0.85f * glowPulse), prop.radius * 0.32f, Offset(prop.x, prop.y))
                     }
+                    MapPropKind.WATER_LAKE, MapPropKind.OASIS_POOL, MapPropKind.WOOD_BRIDGE_H, MapPropKind.WOOD_BRIDGE_V -> {}
                 }
             }
 
@@ -856,78 +894,237 @@ private fun DrawScope.drawTigerBraziers(worldTime: Float) {
     }
 }
 
+private fun DrawScope.drawAnimatedWaterLake(x: Float, y: Float, radius: Float, worldTime: Float, variant: Int) {
+    val ripple1 = 0.5f + 0.5f * sin(worldTime * 2.4f + variant * 1.1f)
+    val ripple2 = 0.5f + 0.5f * sin(worldTime * 2.4f + variant * 1.1f + 2.1f)
+    // Lush sandy/pebble shoreline ring
+    drawOval(
+        color = Color(0xFFFEF08A).copy(alpha = 0.55f),
+        topLeft = Offset(x - radius * 1.16f, y - radius * 0.86f),
+        size = Size(radius * 2.32f, radius * 1.72f),
+    )
+    // Bright shallow turquoise rim
+    drawOval(
+        color = Color(0xFF38BDF8).copy(alpha = 0.82f),
+        topLeft = Offset(x - radius * 1.06f, y - radius * 0.78f),
+        size = Size(radius * 2.12f, radius * 1.56f),
+    )
+    // Deep shimmering azure water center
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF0EA5E9), Color(0xFF0284C7), Color(0xFF0369A1)),
+            center = Offset(x - radius * 0.1f, y - radius * 0.1f),
+            radius = radius * 1.05f,
+        ),
+        topLeft = Offset(x - radius * 0.96f, y - radius * 0.7f),
+        size = Size(radius * 1.92f, radius * 1.4f),
+    )
+    // Gentle moving concentric ripples
+    drawOval(
+        color = Color.White.copy(alpha = 0.28f + ripple1 * 0.22f),
+        topLeft = Offset(x - radius * (0.38f + ripple1 * 0.24f), y - radius * (0.26f + ripple1 * 0.16f)),
+        size = Size(radius * (0.76f + ripple1 * 0.48f), radius * (0.52f + ripple1 * 0.32f)),
+        style = Stroke(width = 3f),
+    )
+    drawOval(
+        color = Color(0xFFE0F2FE).copy(alpha = 0.22f + ripple2 * 0.2f),
+        topLeft = Offset(x - radius * (0.24f + ripple2 * 0.2f), y - radius * (0.16f + ripple2 * 0.14f)),
+        size = Size(radius * (0.48f + ripple2 * 0.4f), radius * (0.32f + ripple2 * 0.28f)),
+        style = Stroke(width = 2.5f),
+    )
+    // Sunlit sparkle glints dancing across water surface
+    for (i in 0 until 4) {
+        val sx = x + sin(worldTime * 1.9f + variant + i * 2.1f) * radius * 0.55f
+        val sy = y + cos(worldTime * 1.5f + variant + i * 1.8f) * radius * 0.36f
+        val a = (0.3f + 0.5f * sin(worldTime * 3.6f + i * 1.7f)).coerceIn(0f, 1f)
+        drawCircle(Color.White.copy(alpha = a), 4.5f, Offset(sx, sy))
+    }
+}
+
+private fun DrawScope.drawAnimatedOasisPool(x: Float, y: Float, radius: Float, worldTime: Float, variant: Int) {
+    val ripple = 0.5f + 0.5f * sin(worldTime * 3.2f + variant)
+    drawOval(Color(0xFFFCD34D).copy(alpha = 0.5f), Offset(x - radius * 1.18f, y - radius * 0.88f), Size(radius * 2.36f, radius * 1.76f))
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF22D3EE), Color(0xFF0284C7)),
+            center = Offset(x, y),
+            radius = radius,
+        ),
+        topLeft = Offset(x - radius, y - radius * 0.72f),
+        size = Size(radius * 2f, radius * 1.44f),
+    )
+    drawOval(
+        color = Color.White.copy(alpha = 0.35f + ripple * 0.25f),
+        topLeft = Offset(x - radius * (0.45f + ripple * 0.16f), y - radius * (0.28f + ripple * 0.1f)),
+        size = Size(radius * (0.9f + ripple * 0.32f), radius * (0.56f + ripple * 0.2f)),
+        style = Stroke(width = 2.5f),
+    )
+}
+
+private fun DrawScope.drawWoodenBridge(x: Float, y: Float, spanRadius: Float, horizontal: Boolean) {
+    val halfLen = spanRadius * 1.02f
+    val halfWidth = 52f
+    val plankCount = 15
+    val woodShadow = Color(0x550C4A6E)
+    val plankDark = Color(0xFF78350F)
+    val plankMain = Color(0xFFA16207)
+    val plankLight = Color(0xFFD97706)
+    val railColor = Color(0xFF451A03)
+
+    if (horizontal) {
+        val left = x - halfLen
+        val top = y - halfWidth
+        val length = halfLen * 2f
+        val width = halfWidth * 2f
+        // Drop shadow on shimmering water
+        drawRoundRect(woodShadow, Offset(left + 6f, top + 14f), Size(length, width), CornerRadius(10f, 10f))
+        // Solid base deck
+        drawRoundRect(plankDark, Offset(left, top), Size(length, width), CornerRadius(8f, 8f))
+        // Individual wooden planks with warm sunlit highlights
+        val step = length / plankCount
+        for (i in 0 until plankCount) {
+            val px = left + i * step + 3f
+            drawRoundRect(
+                color = if (i % 2 == 0) plankMain else plankLight,
+                topLeft = Offset(px, top + 5f),
+                size = Size(step - 6f, width - 10f),
+                cornerRadius = CornerRadius(4f, 4f),
+            )
+            // Subtle nail dots near rails
+            drawCircle(railColor, 2.5f, Offset(px + (step - 6f) * 0.5f, top + 14f))
+            drawCircle(railColor, 2.5f, Offset(px + (step - 6f) * 0.5f, top + width - 14f))
+        }
+        // Wooden side handrails & corner posts
+        drawRect(railColor, Offset(left - 6f, top - 6f), Size(length + 12f, 10f))
+        drawRect(railColor, Offset(left - 6f, top + width - 4f), Size(length + 12f, 10f))
+        for (p in 0..4) {
+            val postX = left + (length / 4f) * p
+            drawCircle(Color(0xFFFDE68A), 7f, Offset(postX, top - 1f))
+            drawCircle(railColor, 7f, Offset(postX, top - 1f), style = Stroke(width = 2.5f))
+            drawCircle(Color(0xFFFDE68A), 7f, Offset(postX, top + width + 1f))
+            drawCircle(railColor, 7f, Offset(postX, top + width + 1f), style = Stroke(width = 2.5f))
+        }
+    } else {
+        val left = x - halfWidth
+        val top = y - halfLen
+        val width = halfWidth * 2f
+        val length = halfLen * 2f
+        drawRoundRect(woodShadow, Offset(left + 14f, top + 6f), Size(width, length), CornerRadius(10f, 10f))
+        drawRoundRect(plankDark, Offset(left, top), Size(width, length), CornerRadius(8f, 8f))
+        val step = length / plankCount
+        for (i in 0 until plankCount) {
+            val py = top + i * step + 3f
+            drawRoundRect(
+                color = if (i % 2 == 0) plankMain else plankLight,
+                topLeft = Offset(left + 5f, py),
+                size = Size(width - 10f, step - 6f),
+                cornerRadius = CornerRadius(4f, 4f),
+            )
+            drawCircle(railColor, 2.5f, Offset(left + 14f, py + (step - 6f) * 0.5f))
+            drawCircle(railColor, 2.5f, Offset(left + width - 14f, py + (step - 6f) * 0.5f))
+        }
+        drawRect(railColor, Offset(left - 6f, top - 6f), Size(10f, length + 12f))
+        drawRect(railColor, Offset(left + width - 4f, top - 6f), Size(10f, length + 12f))
+        for (p in 0..4) {
+            val postY = top + (length / 4f) * p
+            drawCircle(Color(0xFFFDE68A), 7f, Offset(left - 1f, postY))
+            drawCircle(railColor, 7f, Offset(left - 1f, postY), style = Stroke(width = 2.5f))
+            drawCircle(Color(0xFFFDE68A), 7f, Offset(left + width + 1f, postY))
+            drawCircle(railColor, 7f, Offset(left + width + 1f, postY), style = Stroke(width = 2.5f))
+        }
+    }
+}
+
 private fun DrawScope.drawOuterBiomeTerrain(worldTime: Float) {
     val ws = GameEngine.WORLD_SIZE
     val half = ws * 0.5f
 
-    // West: GREEN FOREST (rich emerald floor + mossy clearings)
+    // Base: BRIGHT LUSH SUNNY GRASS MEADOW spanning the whole island!
     drawRect(
         brush = Brush.linearGradient(
-            colors = listOf(Color(0xFF064E3B), Color(0xFF15803D), Color(0xFF166534)),
+            colors = listOf(Color(0xFF4ADE80), Color(0xFF22C55E), Color(0xFF16A34A)),
             start = Offset(0f, 0f),
-            end = Offset(half, ws),
-        ),
-        topLeft = Offset(0f, 0f),
-        size = Size(half, ws),
-    )
-
-    // North-East: ANCIENT RUINS (mysterious slate-teal stone courtyard)
-    drawRect(
-        brush = Brush.linearGradient(
-            colors = listOf(Color(0xFF0F172A), Color(0xFF1E3A5F), Color(0xFF0D4F56)),
-            start = Offset(half, 0f),
-            end = Offset(ws, half),
-        ),
-        topLeft = Offset(half, 0f),
-        size = Size(half, half),
-    )
-
-    // South-East & South border: DESERT DUNES (golden sun-baked sands)
-    drawRect(
-        brush = Brush.linearGradient(
-            colors = listOf(Color(0xFFD97706), Color(0xFFF59E0B), Color(0xFFB45309)),
-            start = Offset(half, half),
             end = Offset(ws, ws),
         ),
-        topLeft = Offset(half, half),
-        size = Size(half, half),
-    )
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(Color(0x00D97706), Color(0xCCD97706)),
-            startY = GameEngine.CORE_MAP_OFFSET + GameEngine.CORE_MAP_SIZE - 80f,
-            endY = ws,
-        ),
-        topLeft = Offset(0f, GameEngine.CORE_MAP_OFFSET + GameEngine.CORE_MAP_SIZE - 80f),
-        size = Size(ws, ws - (GameEngine.CORE_MAP_OFFSET + GameEngine.CORE_MAP_SIZE - 80f)),
+        topLeft = Offset(0f, 0f),
+        size = Size(ws, ws),
     )
 
-    // Ancient stone road strips radiating from center toward all 3 outer biomes
+    // Soft alternating sunny lawn bands for crisp speed perception & joyful park look
+    for (row in 0 until 15) {
+        if (row % 2 == 0) {
+            drawRect(
+                color = Color(0x18FEF9C3),
+                topLeft = Offset(0f, row * 400f),
+                size = Size(ws, 200f),
+            )
+        }
+    }
+
+    // Subtle biome accents so every region stays scenic and distinct while keeping the map bright & green!
+    // North-East: Ancient teal-stone ruins courtyard accent
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x991E3A5F), Color(0x440D9488), Color.Transparent),
+            center = Offset(4450f, 1280f),
+            radius = 1280f,
+        ),
+        topLeft = Offset(3170f, 0f),
+        size = Size(2560f, 2560f),
+    )
+
+    // South-East: Warm sunlit golden sand dunes pocket
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xCCF59E0B), Color(0x66FBBF24), Color.Transparent),
+            center = Offset(4250f, 4780f),
+            radius = 1480f,
+        ),
+        topLeft = Offset(2770f, 3300f),
+        size = Size(2960f, 2960f),
+    )
+
+    // Scattered cheerful meadow wildflowers & soft grass tufts across the island
+    val flowerColors = listOf(Color(0xFFFFFFFF), Color(0xFFFEF08A), Color(0xFFFBCFE8), Color(0xFFBAE6FD))
+    for (i in 0 until 85) {
+        val fx = 280f + ((i * 631) % 5240).toFloat()
+        val fy = 280f + ((i * 487 + 190) % 5240).toFloat()
+        val sway = sin(worldTime * 2.2f + i) * 2f
+        drawCircle(flowerColors[i % flowerColors.size].copy(alpha = 0.72f), 5.5f, Offset(fx + sway, fy))
+    }
+
+    // Sunlit cobblestone/sand pathways radiating smoothly from center toward bridges & biomes
     val cx = GameEngine.PIT_CENTER_X
     val cy = GameEngine.PIT_CENTER_Y
-    drawLine(Color(0x33FDE68A), Offset(cx, cy), Offset(420f, cy), strokeWidth = 76f, cap = StrokeCap.Round)
-    drawLine(Color(0x3338BDF8), Offset(cx, cy), Offset(ws - 520f, 520f), strokeWidth = 68f, cap = StrokeCap.Round)
-    drawLine(Color(0x33FBBF24), Offset(cx, cy), Offset(ws - 520f, ws - 520f), strokeWidth = 76f, cap = StrokeCap.Round)
+    drawLine(Color(0x66FEF3C7), Offset(cx, cy), Offset(420f, cy), strokeWidth = 84f, cap = StrokeCap.Round)
+    drawLine(Color(0x55FEF3C7), Offset(cx, cy), Offset(ws - 480f, cy), strokeWidth = 80f, cap = StrokeCap.Round)
+    drawLine(Color(0x55BAE6FD), Offset(cx, cy), Offset(ws - 520f, 520f), strokeWidth = 72f, cap = StrokeCap.Round)
+    drawLine(Color(0x55FEF08A), Offset(cx, cy), Offset(ws - 520f, ws - 520f), strokeWidth = 78f, cap = StrokeCap.Round)
+    drawLine(Color(0x55FEF3C7), Offset(cx, cy), Offset(cx, 5020f), strokeWidth = 80f, cap = StrokeCap.Round)
 
     // Subtle glowing ancient runes grid in NE ruins
-    val runeAlpha = 0.08f + 0.05f * sin(worldTime * 2f)
-    for (gx in 3200..5400 step 420) {
-        drawLine(KaosElectricCyan.copy(alpha = runeAlpha), Offset(gx.toFloat(), 200f), Offset(gx.toFloat(), half - 120f), 2.5f)
-    }
-    for (gy in 400..2600 step 420) {
-        drawLine(KaosElectricCyan.copy(alpha = runeAlpha), Offset(half + 120f, gy.toFloat()), Offset(ws - 200f, gy.toFloat()), 2.5f)
+    val runeAlpha = 0.12f + 0.06f * sin(worldTime * 2f)
+    for (gx in 3600..5200 step 420) {
+        drawLine(KaosElectricCyan.copy(alpha = runeAlpha), Offset(gx.toFloat(), 320f), Offset(gx.toFloat(), half - 700f), 2.5f)
     }
 
-    // Golden-cyan island perimeter shoreline border
+    // Bright turquoise sandy coastline perimeter border
     drawRoundRect(
-        color = Color(0xFF0E7490),
-        topLeft = Offset(110f, 110f),
-        size = Size(ws - 220f, ws - 220f),
+        color = Color(0xFFFDE68A).copy(alpha = 0.8f),
+        topLeft = Offset(132f, 132f),
+        size = Size(ws - 264f, ws - 264f),
         cornerRadius = CornerRadius(120f, 120f),
+        style = Stroke(width = 28f),
+    )
+    drawRoundRect(
+        color = Color(0xFF06B6D4),
+        topLeft = Offset(104f, 104f),
+        size = Size(ws - 208f, ws - 208f),
+        cornerRadius = CornerRadius(132f, 132f),
         style = Stroke(width = 36f),
     )
     drawRoundRect(
-        color = KaosElectricCyan.copy(alpha = 0.65f),
+        color = KaosElectricCyan.copy(alpha = 0.7f),
         topLeft = Offset(130f, 130f),
         size = Size(ws - 260f, ws - 260f),
         cornerRadius = CornerRadius(110f, 110f),

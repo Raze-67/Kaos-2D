@@ -7,6 +7,7 @@ import com.example.model.BackAccessory
 import com.example.model.BannerMessage
 import com.example.model.CameraMode
 import com.example.model.Combatant
+import com.example.model.Difficulty
 import com.example.model.DroppedHammer
 import com.example.model.EnergyTower
 import com.example.model.EntityKind
@@ -94,6 +95,7 @@ class GameEngine {
     var playerId = "player"
     var subject: Subject = Subject.SCIENCE
     var semester: Semester = Semester.FIRST
+    var difficulty: Difficulty = Difficulty.EASY
     var matchActive = false
     var worldTime = 0f
     var cameraX = PIT_CENTER_X
@@ -167,9 +169,11 @@ class GameEngine {
         subject: Subject,
         semester: Semester,
         equipGoldenSkin: Boolean,
+        difficulty: Difficulty = Difficulty.EASY,
     ) {
         this.subject = subject
         this.semester = semester
+        this.difficulty = difficulty
         this.matchActive = true
         this.worldTime = 0f
         this.pitBarrierOpen = false
@@ -362,32 +366,74 @@ class GameEngine {
         energyTowers += EnergyTower(2900f, 1610f, 48f)
         energyTowers += EnergyTower(3120f, 1720f, 42f)
 
-        // 5. NEW BIOME — Green Forest (West)
-        val forestCol = Color(0xFF065F46)
-        val forestTrim = Color(0xFF34D399)
-        walls += WallRect(980f, 2400f, 1140f, 2445f, forestCol, forestTrim)
-        walls += WallRect(1320f, 3150f, 1370f, 3360f, forestCol, forestTrim)
-        walls += WallRect(740f, 1480f, 940f, 1525f, forestCol, forestTrim)
-        val forestTreeCoords = listOf(
-            Pair(560f, 920f), Pair(960f, 820f), Pair(1420f, 980f), Pair(680f, 1280f), Pair(1180f, 1340f),
-            Pair(1560f, 1520f), Pair(620f, 1880f), Pair(980f, 2020f), Pair(1460f, 2120f), Pair(540f, 2520f),
-            Pair(880f, 2760f), Pair(1260f, 2680f), Pair(1660f, 2780f), Pair(620f, 3160f), Pair(1040f, 3440f),
-            Pair(1520f, 3620f), Pair(720f, 3960f), Pair(1180f, 4240f), Pair(1620f, 4120f), Pair(820f, 4660f),
-            Pair(1320f, 4920f), Pair(1780f, 4560f), Pair(460f, 4280f), Pair(1840f, 1180f),
+        // 5. Lush Green Meadow Lakes & Wooden Plank Bridges (open wide arenas for smooth movement!)
+        val lakes = listOf(
+            // (x, y, radius, variant) — scenic shimmering blue lakes placed cleanly between combat lanes
+            MapProp(2180f, 3420f, 220f, MapPropKind.WATER_LAKE, 0),   // SW Castle meadow lake (with H bridge!)
+            MapProp(2180f, 2280f, 200f, MapPropKind.WATER_LAKE, 1),   // NW Castle meadow lake (with V bridge!)
+            MapProp(3620f, 3420f, 215f, MapPropKind.WATER_LAKE, 2),   // SE Meadow lake (with H bridge!)
+            MapProp(3620f, 2180f, 205f, MapPropKind.WATER_LAKE, 3),   // NE Meadow lake (with V bridge!)
+            MapProp(1420f, 2900f, 230f, MapPropKind.WATER_LAKE, 4),   // West Forest river pond (with H bridge!)
+            MapProp(1420f, 1860f, 185f, MapPropKind.WATER_LAKE, 5),   // Upper West lake
+            MapProp(2900f, 4760f, 240f, MapPropKind.WATER_LAKE, 6),   // South Stadium lagoon (with V bridge!)
+            MapProp(4920f, 2900f, 225f, MapPropKind.WATER_LAKE, 7),   // Far East tranquil lake (with H bridge!)
         )
-        forestTreeCoords.forEachIndexed { idx, (tx, ty) ->
-            mapProps += MapProp(tx, ty, 58f + (idx % 3) * 14f, MapPropKind.FOREST_TREE, idx)
+        mapProps += lakes
+
+        // Wooden plank bridges spanning straight across the blue lakes so heroes walk cleanly over water
+        mapProps += MapProp(2180f, 3420f, 245f, MapPropKind.WOOD_BRIDGE_H, 0)
+        mapProps += MapProp(2180f, 2280f, 225f, MapPropKind.WOOD_BRIDGE_V, 1)
+        mapProps += MapProp(3620f, 3420f, 240f, MapPropKind.WOOD_BRIDGE_H, 2)
+        mapProps += MapProp(3620f, 2180f, 230f, MapPropKind.WOOD_BRIDGE_V, 3)
+        mapProps += MapProp(1420f, 2900f, 255f, MapPropKind.WOOD_BRIDGE_H, 4)
+        mapProps += MapProp(2900f, 4760f, 265f, MapPropKind.WOOD_BRIDGE_V, 5)
+        mapProps += MapProp(4920f, 2900f, 250f, MapPropKind.WOOD_BRIDGE_H, 6)
+
+        // 6. Green Forest (West) — well-spaced oak & pine trees + cover boulders leaving wide lanes
+        val forestCol = Color(0xFF15803D)
+        val forestTrim = Color(0xFF86EFAC)
+        walls += WallRect(980f, 2400f, 1140f, 2445f, forestCol, forestTrim)
+        walls += WallRect(1320f, 3260f, 1370f, 3460f, forestCol, forestTrim)
+        walls += WallRect(740f, 1480f, 940f, 1525f, forestCol, forestTrim)
+        val lushTreeCoords = listOf(
+            // West forest perimeter & meadow groves
+            Pair(560f, 920f), Pair(960f, 820f), Pair(1420f, 980f), Pair(680f, 1280f), Pair(1180f, 1340f),
+            Pair(620f, 1880f), Pair(980f, 2020f), Pair(540f, 2520f), Pair(880f, 2760f), Pair(620f, 3160f),
+            Pair(1040f, 3560f), Pair(720f, 3960f), Pair(1180f, 4240f), Pair(1660f, 4120f), Pair(820f, 4660f),
+            Pair(1320f, 4920f), Pair(1780f, 4560f), Pair(460f, 4280f), Pair(1840f, 1180f),
+            // Sunny central-ring park trees (kept clear of gates, lakes & fighting lanes!)
+            Pair(2280f, 2880f), Pair(1880f, 3740f), Pair(2420f, 3680f), Pair(3420f, 3740f),
+            Pair(3860f, 3740f), Pair(2420f, 2020f), Pair(3380f, 2020f), Pair(1960f, 1820f),
+            Pair(3820f, 1820f), Pair(4560f, 2240f), Pair(4620f, 3560f), Pair(5220f, 2280f),
+            Pair(5260f, 3540f), Pair(2160f, 4460f), Pair(3520f, 4420f), Pair(1920f, 2540f),
+            Pair(2120f, 1440f), Pair(3480f, 1420f),
+        )
+        lushTreeCoords.forEachIndexed { idx, (tx, ty) ->
+            val kind = if (idx % 3 == 1) MapPropKind.PINE_TREE else MapPropKind.FOREST_TREE
+            mapProps += MapProp(tx, ty, 58f + (idx % 3) * 14f, kind, idx)
         }
 
-        // 6. NEW BIOME — Desert Dunes (South & Southeast)
-        val desertCol = Color(0xFFB45309)
-        val desertTrim = Color(0xFFFCD34D)
+        // Smooth natural boulders arranged neatly for tactical peek cover without cluttering lanes
+        val boulderCoords = listOf(
+            Pair(2490f, 3160f), Pair(3310f, 3160f), Pair(2490f, 2640f), Pair(3310f, 2640f),
+            Pair(1820f, 3120f), Pair(1120f, 2220f), Pair(820f, 3440f), Pair(1580f, 3920f),
+            Pair(2460f, 4280f), Pair(3380f, 4280f), Pair(3660f, 2900f), Pair(4540f, 2540f),
+            Pair(4540f, 3260f), Pair(3980f, 1980f), Pair(2240f, 1820f), Pair(1640f, 1380f),
+            Pair(4220f, 3780f), Pair(5060f, 3920f),
+        )
+        boulderCoords.forEachIndexed { idx, (bx, by) ->
+            mapProps += MapProp(bx, by, 38f + (idx % 3) * 10f, MapPropKind.BOULDER_ROCK, idx)
+        }
+
+        // 7. Desert Dunes & Oasis (South & Southeast)
+        val desertCol = Color(0xFFD97706)
+        val desertTrim = Color(0xFFFDE68A)
         walls += WallRect(3980f, 4340f, 4280f, 4385f, desertCol, desertTrim)
         walls += WallRect(4580f, 4340f, 4630f, 4620f, desertCol, desertTrim)
         walls += WallRect(3480f, 4940f, 3780f, 4985f, desertCol, desertTrim)
         val desertProps = listOf(
-            MapProp(4250f, 4660f, 96f, MapPropKind.OASIS_POOL, 0),
-            MapProp(3120f, 5140f, 84f, MapPropKind.OASIS_POOL, 1),
+            MapProp(4250f, 4660f, 108f, MapPropKind.OASIS_POOL, 0),
+            MapProp(3120f, 5140f, 96f, MapPropKind.OASIS_POOL, 1),
             MapProp(3680f, 4480f, 76f, MapPropKind.DESERT_DUNE, 0),
             MapProp(4180f, 5120f, 88f, MapPropKind.DESERT_DUNE, 1),
             MapProp(4920f, 4880f, 92f, MapPropKind.DESERT_DUNE, 2),
@@ -401,7 +447,7 @@ class GameEngine {
         )
         mapProps += desertProps
 
-        // 7. NEW BIOME — Ancient Ruins (Northeast & Far North)
+        // 8. Ancient Ruins (Northeast & Far North)
         val ruinCol = Color(0xFF1E3A5F)
         val ruinTrim = Color(0xFF38BDF8)
         walls += WallRect(3980f, 1020f, 4260f, 1068f, ruinCol, ruinTrim)
@@ -902,8 +948,8 @@ class GameEngine {
                     bot.aiTargetY = enemy.y
                 }
                 else -> {
-                    bot.aiTargetX = 450f + Random.nextFloat() * 1700f
-                    bot.aiTargetY = 450f + Random.nextFloat() * 1700f
+                    bot.aiTargetX = 550f + Random.nextFloat() * 4700f
+                    bot.aiTargetY = 550f + Random.nextFloat() * 4700f
                 }
             }
         }
@@ -913,7 +959,7 @@ class GameEngine {
             openChest(nearbyChest, bot)
         }
 
-        val speed = 175f * bot.heroClass.speedMultiplier * if (bot.speedBoostTimer > 0f) 1.3f else 1f
+        val speed = 175f * difficulty.botSpeedMult * bot.heroClass.speedMultiplier * if (bot.speedBoostTimer > 0f) 1.3f else 1f
         if (enemy != null && distToStormEdge <= stormRadius - 80f) {
             val dx = enemy.x - bot.x
             val dy = enemy.y - bot.y
@@ -955,7 +1001,7 @@ class GameEngine {
             val dy = target.y - b.y
             val dist = hypot(dx, dy)
             b.angle = atan2(dy, dx)
-            val speed = 135f
+            val speed = 135f * difficulty.botSpeedMult
             if (dist > 140f) {
                 b.vx = dx / dist * speed
                 b.vy = dy / dist * speed
@@ -964,7 +1010,7 @@ class GameEngine {
                 b.vy = 0f
             }
             if (b.fireCooldown <= 0f && dist < 440f) {
-                b.fireCooldown = 1.45f
+                b.fireCooldown = (1.45f / difficulty.botSpeedMult).coerceIn(0.85f, 2.2f)
                 val spread = if (b.hp < b.maxHp * 0.5f) 3 else 1
                 for (i in 0 until spread) {
                     val offset = (i - (spread - 1) / 2f) * 0.24f
@@ -976,7 +1022,7 @@ class GameEngine {
                         y = b.y + sin(a) * 38f,
                         vx = cos(a) * 460f,
                         vy = sin(a) * 460f,
-                        damage = 22f,
+                        damage = 22f * difficulty.botDamageMult,
                         life = 1.25f,
                         color = KaosTigerYellow,
                         radius = 9f,
@@ -991,8 +1037,8 @@ class GameEngine {
             val dy = TIGER_CENTER_Y - b.y
             val d = hypot(dx, dy)
             if (d > 24f) {
-                b.vx = dx / d * 95f
-                b.vy = dy / d * 95f
+                b.vx = dx / d * 95f * difficulty.botSpeedMult
+                b.vy = dy / d * 95f * difficulty.botSpeedMult
                 b.angle = atan2(dy, dx)
             } else {
                 b.vx = 0f
@@ -1001,8 +1047,8 @@ class GameEngine {
         }
         moveWithCollisions(b, dt)
         // Keep boss inside stronghold area
-        b.x = b.x.coerceIn(1840f, 2280f)
-        b.y = b.y.coerceIn(1100f, 1500f)
+        b.x = b.x.coerceIn(3960f, 4400f)
+        b.y = b.y.coerceIn(2680f, 3120f)
     }
 
     private fun moveWithCollisions(entity: Combatant, dt: Float) {
@@ -1131,7 +1177,8 @@ class GameEngine {
         val clutchMult = if (isClutchLowHp) 1.35f else 1f
         val doubleDmgMult = if (doubleFire) 2.0f else 1f
         val shotsToEmit = if (doubleFire && !type.isExplosive) 2 else 1
-        val finalDamage = weapon.effectiveDamage * clutchMult * doubleDmgMult
+        val diffDmgMult = if (shooter.kind != EntityKind.PLAYER) difficulty.botDamageMult else 1f
+        val finalDamage = weapon.effectiveDamage * clutchMult * doubleDmgMult * diffDmgMult
 
         val isLaserBow = type == WeaponType.LASER_BOW
         val isPlasma = type == WeaponType.PLASMA_CANNON
@@ -1392,9 +1439,9 @@ class GameEngine {
         if (activeQuiz != null) return
         val chest = chests.firstOrNull { !it.opened && hypot(it.x - p.x, it.y - p.y) < 105f } ?: return
         // Player answers a Science question to unlock rare weapons & shields!
-        val q = QuestionBank.pickQuestion(Subject.SCIENCE, semester, usedQuestionIds)
+        val q = QuestionBank.pickQuestion(Subject.SCIENCE, semester, usedQuestionIds, difficulty)
         usedQuestionIds += q.id
-        val time = 12f + p.heroClass.bonusQuizSeconds
+        val time = (12f + p.heroClass.bonusQuizSeconds + difficulty.quizBonusSeconds).coerceAtLeast(6f)
         activeQuiz = ActiveQuiz(
             purpose = QuizPurpose.CHEST_SCIENCE,
             question = q,
@@ -1492,7 +1539,7 @@ class GameEngine {
         if (activeQuiz != null) return
         val bench = benches.firstOrNull { it.cooldownTimer <= 0f && hypot(it.x - p.x, it.y - p.y) < 105f } ?: return
         val q = nextQuestion()
-        val time = 12f + p.heroClass.bonusQuizSeconds
+        val time = (12f + p.heroClass.bonusQuizSeconds + difficulty.quizBonusSeconds).coerceAtLeast(6f)
         activeQuiz = ActiveQuiz(
             purpose = QuizPurpose.UPGRADE_BENCH,
             question = q,
@@ -1519,7 +1566,7 @@ class GameEngine {
     private fun launchFusionQuestion() {
         val p = player ?: return
         val q = nextQuestion()
-        val time = 8f + p.heroClass.bonusQuizSeconds
+        val time = (8f + p.heroClass.bonusQuizSeconds + difficulty.quizBonusSeconds).coerceAtLeast(6f)
         activeQuiz = ActiveQuiz(
             purpose = QuizPurpose.MYTHIC_FUSION,
             question = q,
@@ -1587,7 +1634,7 @@ class GameEngine {
                 }
                 cards[type] = count - 1
                 val q = nextQuestion()
-                val time = 10f + p.heroClass.bonusQuizSeconds
+                val time = (10f + p.heroClass.bonusQuizSeconds + difficulty.quizBonusSeconds).coerceAtLeast(6f)
                 activeQuiz = ActiveQuiz(
                     purpose = QuizPurpose.FREEZE_ENEMY,
                     question = q,
@@ -1926,7 +1973,7 @@ class GameEngine {
     }
 
     private fun nextQuestion(): Question {
-        val q = QuestionBank.pickQuestion(subject, semester, usedQuestionIds)
+        val q = QuestionBank.pickQuestion(subject, semester, usedQuestionIds, difficulty)
         usedQuestionIds += q.id
         if (usedQuestionIds.size > 60) usedQuestionIds.clear()
         return q
@@ -2217,6 +2264,7 @@ class GameEngine {
             feedbackFlashText = feedbackFlashText,
             cameraMode = cameraMode,
             backAccessory = playerBackAccessory,
+            difficulty = difficulty,
         )
     }
 }

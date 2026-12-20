@@ -364,15 +364,23 @@ fun FirstPersonArenaCanvas(
             if (depth < 40f || depth > 1750f) return@forEach
             val worldH = when (prop.kind) {
                 MapPropKind.FOREST_TREE -> 215f + (prop.variant % 3) * 32f
+                MapPropKind.PINE_TREE -> 245f + (prop.variant % 3) * 28f
+                MapPropKind.BOULDER_ROCK -> 72f + (prop.variant % 2) * 18f
                 MapPropKind.RUIN_PILLAR -> 195f
                 MapPropKind.DESERT_DUNE -> 68f
-                MapPropKind.OASIS_POOL -> 24f
+                MapPropKind.OASIS_POOL -> 26f
+                MapPropKind.WATER_LAKE -> 28f
+                MapPropKind.WOOD_BRIDGE_H, MapPropKind.WOOD_BRIDGE_V -> 42f
             }
             val widthRatio = when (prop.kind) {
                 MapPropKind.FOREST_TREE -> 0.72f
+                MapPropKind.PINE_TREE -> 0.54f
+                MapPropKind.BOULDER_ROCK -> 1.35f
                 MapPropKind.RUIN_PILLAR -> 0.36f
                 MapPropKind.DESERT_DUNE -> 2.8f
-                MapPropKind.OASIS_POOL -> 3.6f
+                MapPropKind.OASIS_POOL -> 4.2f
+                MapPropKind.WATER_LAKE -> 6.5f
+                MapPropKind.WOOD_BRIDGE_H, MapPropKind.WOOD_BRIDGE_V -> 3.6f
             }
             val proj = project(prop.x, prop.y, worldH, widthRatio) ?: return@forEach
             val (_, sx, drawW) = proj
@@ -591,17 +599,51 @@ fun FirstPersonArenaCanvas(
                 val fogAmt = ((bb.perpDist - 350f) / 1450f).coerceIn(0f, 0.72f)
                 when (bb.propKind) {
                     MapPropKind.FOREST_TREE -> {
-                        // Trunk + lush layered pine/oak canopy
                         val trunkW = max(5f, bb.drawWidth * 0.22f)
                         val trunkH = bb.drawHeight * 0.40f
+                        drawRect(
+                            color = lerp(Color(0xFF78350F), fogCol, fogAmt),
+                            topLeft = Offset(bb.screenX - trunkW * 0.5f, bb.footY - trunkH),
+                            size = Size(trunkW, trunkH),
+                        )
+                        drawCircle(lerp(Color(0xFF15803D), fogCol, fogAmt), bb.drawWidth * 0.55f, Offset(bb.screenX, topY + bb.drawHeight * 0.42f))
+                        drawCircle(lerp(Color(0xFF22C55E), fogCol, fogAmt), bb.drawWidth * 0.44f, Offset(bb.screenX - bb.drawWidth * 0.1f, topY + bb.drawHeight * 0.28f))
+                        drawCircle(lerp(Color(0xFF86EFAC), fogCol, fogAmt), bb.drawWidth * 0.24f, Offset(bb.screenX - bb.drawWidth * 0.16f, topY + bb.drawHeight * 0.18f))
+                    }
+                    MapPropKind.PINE_TREE -> {
+                        val trunkW = max(4f, bb.drawWidth * 0.18f)
+                        val trunkH = bb.drawHeight * 0.26f
                         drawRect(
                             color = lerp(Color(0xFF5C3A21), fogCol, fogAmt),
                             topLeft = Offset(bb.screenX - trunkW * 0.5f, bb.footY - trunkH),
                             size = Size(trunkW, trunkH),
                         )
-                        drawCircle(lerp(Color(0xFF14532D), fogCol, fogAmt), bb.drawWidth * 0.55f, Offset(bb.screenX, topY + bb.drawHeight * 0.42f))
-                        drawCircle(lerp(Color(0xFF16A34A), fogCol, fogAmt), bb.drawWidth * 0.44f, Offset(bb.screenX - bb.drawWidth * 0.1f, topY + bb.drawHeight * 0.28f))
-                        drawCircle(lerp(Color(0xFF4ADE80), fogCol, fogAmt), bb.drawWidth * 0.24f, Offset(bb.screenX - bb.drawWidth * 0.16f, topY + bb.drawHeight * 0.18f))
+                        val tiers = listOf(
+                            Triple(0.76f, 0.56f, Color(0xFF065F46)),
+                            Triple(0.56f, 0.44f, Color(0xFF059669)),
+                            Triple(0.32f, 0.34f, Color(0xFF10B981)),
+                        )
+                        tiers.forEach { (baseFrac, halfWidthFrac, col) ->
+                            val tri = Path().apply {
+                                moveTo(bb.screenX, topY + bb.drawHeight * (baseFrac - 0.38f))
+                                lineTo(bb.screenX - bb.drawWidth * halfWidthFrac, topY + bb.drawHeight * baseFrac)
+                                lineTo(bb.screenX + bb.drawWidth * halfWidthFrac, topY + bb.drawHeight * baseFrac)
+                                close()
+                            }
+                            drawPath(tri, lerp(col, fogCol, fogAmt))
+                        }
+                    }
+                    MapPropKind.BOULDER_ROCK -> {
+                        drawOval(
+                            color = lerp(Color(0xFF475569), fogCol, fogAmt),
+                            topLeft = Offset(bb.screenX - bb.drawWidth * 0.5f, bb.footY - bb.drawHeight * 0.92f),
+                            size = Size(bb.drawWidth, max(8f, bb.drawHeight * 0.92f)),
+                        )
+                        drawOval(
+                            color = lerp(Color(0xFF94A3B8), fogCol, fogAmt),
+                            topLeft = Offset(bb.screenX - bb.drawWidth * 0.38f, bb.footY - bb.drawHeight * 0.84f),
+                            size = Size(bb.drawWidth * 0.65f, max(6f, bb.drawHeight * 0.58f)),
+                        )
                     }
                     MapPropKind.RUIN_PILLAR -> {
                         val pw = max(8f, bb.drawWidth)
@@ -628,13 +670,34 @@ fun FirstPersonArenaCanvas(
                             quadraticTo(bb.screenX, topY, bb.screenX + bb.drawWidth * 0.5f, bb.footY)
                             close()
                         }
-                        drawPath(path, lerp(Color(0xFFD97706), fogCol, fogAmt))
+                        drawPath(path, lerp(Color(0xFFF59E0B), fogCol, fogAmt))
                     }
-                    MapPropKind.OASIS_POOL -> {
+                    MapPropKind.OASIS_POOL, MapPropKind.WATER_LAKE -> {
+                        val shimmer = 0.5f + 0.5f * sin(engine.worldTime * 3.0f)
                         drawOval(
-                            color = lerp(Color(0xFF22D3EE), fogCol, fogAmt).copy(alpha = 0.78f),
-                            topLeft = Offset(bb.screenX - bb.drawWidth * 0.5f, bb.footY - bb.drawHeight * 0.6f),
-                            size = Size(bb.drawWidth, max(6f, bb.drawHeight)),
+                            color = lerp(Color(0xFF38BDF8), fogCol, fogAmt).copy(alpha = 0.85f),
+                            topLeft = Offset(bb.screenX - bb.drawWidth * 0.5f, bb.footY - bb.drawHeight * 0.65f),
+                            size = Size(bb.drawWidth, max(8f, bb.drawHeight)),
+                        )
+                        drawOval(
+                            color = Color.White.copy(alpha = (0.35f + shimmer * 0.25f) * (1f - fogAmt * 0.7f)),
+                            topLeft = Offset(bb.screenX - bb.drawWidth * 0.28f, bb.footY - bb.drawHeight * 0.42f),
+                            size = Size(bb.drawWidth * 0.56f, max(4f, bb.drawHeight * 0.45f)),
+                            style = Stroke(width = 2f),
+                        )
+                    }
+                    MapPropKind.WOOD_BRIDGE_H, MapPropKind.WOOD_BRIDGE_V -> {
+                        val deckH = max(7f, bb.drawHeight * 0.55f)
+                        drawRoundRect(
+                            color = lerp(Color(0xFFA16207), fogCol, fogAmt),
+                            topLeft = Offset(bb.screenX - bb.drawWidth * 0.5f, bb.footY - deckH),
+                            size = Size(bb.drawWidth, deckH),
+                            cornerRadius = CornerRadius(4f, 4f),
+                        )
+                        drawRect(
+                            color = lerp(Color(0xFF451A03), fogCol, fogAmt),
+                            topLeft = Offset(bb.screenX - bb.drawWidth * 0.5f, bb.footY - deckH * 1.45f),
+                            size = Size(bb.drawWidth, max(2f, deckH * 0.18f)),
                         )
                     }
                 }
@@ -876,13 +939,13 @@ private fun zonePalette(zone: MapZone, inStorm: Boolean): ZonePalette {
         return ZonePalette(Color(0xFF07192E), Color(0xFF0E3A5C), Color(0xFF0C2338), Color(0xFF0F3B5E), Color(0xFF1D4E7A))
     }
     return when (zone) {
-        MapZone.BLUE_WAVE_CASTLE -> ZonePalette(Color(0xFF0B2545), Color(0xFF1E5F9E), Color(0xFF1E3A5F), Color(0xFF3A6EA5), Color(0xFF5FA8D3))
-        MapZone.WAVE_STADIUM -> ZonePalette(Color(0xFF0C4A6E), Color(0xFF38BDF8), Color(0xFF14532D), Color(0xFF16A34A), Color(0xFF7DD3FC))
-        MapZone.BLUE_ENERGY_STATIONS -> ZonePalette(Color(0xFF042F2E), Color(0xFF0F766E), Color(0xFF134E4A), Color(0xFF0D9488), Color(0xFF5EEAD4))
-        MapZone.TIGER_STRONGHOLD -> ZonePalette(Color(0xFF271405), Color(0xFF78350F), Color(0xFF451A03), Color(0xFFB45309), Color(0xFFF59E0B))
-        MapZone.GREEN_FOREST -> ZonePalette(Color(0xFF064E3B), Color(0xFF10B981), Color(0xFF14532D), Color(0xFF22C55E), Color(0xFF6EE7B7))
-        MapZone.DESERT_DUNES -> ZonePalette(Color(0xFF7C2D12), Color(0xFFF59E0B), Color(0xFF92400E), Color(0xFFD97706), Color(0xFFFDE68A))
-        MapZone.ANCIENT_RUINS -> ZonePalette(Color(0xFF0F172A), Color(0xFF1E3A5F), Color(0xFF1E293B), Color(0xFF334155), Color(0xFF38BDF8))
+        MapZone.BLUE_WAVE_CASTLE -> ZonePalette(Color(0xFF0284C7), Color(0xFF38BDF8), Color(0xFF16A34A), Color(0xFF4ADE80), Color(0xFFBAE6FD))
+        MapZone.WAVE_STADIUM -> ZonePalette(Color(0xFF0284C7), Color(0xFF7DD3FC), Color(0xFF16A34A), Color(0xFF4ADE80), Color(0xFFBAE6FD))
+        MapZone.BLUE_ENERGY_STATIONS -> ZonePalette(Color(0xFF0E7490), Color(0xFF22D3EE), Color(0xFF10B981), Color(0xFF34D399), Color(0xFF99F6E4))
+        MapZone.TIGER_STRONGHOLD -> ZonePalette(Color(0xFF78350F), Color(0xFFF59E0B), Color(0xFF15803D), Color(0xFFD97706), Color(0xFFFDE68A))
+        MapZone.GREEN_FOREST -> ZonePalette(Color(0xFF0EA5E9), Color(0xFF7DD3FC), Color(0xFF16A34A), Color(0xFF4ADE80), Color(0xFFBBF7D0))
+        MapZone.DESERT_DUNES -> ZonePalette(Color(0xFF0284C7), Color(0xFFFBBF24), Color(0xFFD97706), Color(0xFFFCD34D), Color(0xFFFEF3C7))
+        MapZone.ANCIENT_RUINS -> ZonePalette(Color(0xFF0E7490), Color(0xFF38BDF8), Color(0xFF1E3A5F), Color(0xFF14B8A6), Color(0xFFBAE6FD))
     }
 }
 

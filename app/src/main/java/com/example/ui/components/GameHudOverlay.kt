@@ -132,6 +132,20 @@ fun GameHudOverlay(
                     color = hud.currentZone.color,
                 )
             }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(hud.difficulty.accentColor.copy(alpha = 0.22f))
+                    .border(1.dp, hud.difficulty.accentColor, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = hud.difficulty.labelAr,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = hud.difficulty.accentColor,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
             Row(
                 modifier = Modifier
                     .height(48.dp)
@@ -554,10 +568,40 @@ private fun MiniMap(
             if (tick < 0L) return@Canvas
             val s = size.width / GameEngine.WORLD_SIZE
 
-            // Outer 3 new biomes across the 5x massive world
-            drawRect(Color(0xFF065F46).copy(alpha = 0.65f), Offset(0f, 0f), androidx.compose.ui.geometry.Size(2080f * s, GameEngine.WORLD_SIZE * s)) // Green Forest
-            drawRect(Color(0xFF1E3A5F).copy(alpha = 0.65f), Offset(2080f * s, 0f), androidx.compose.ui.geometry.Size(3720f * s, 2160f * s)) // Ancient Ruins
-            drawRect(Color(0xFFB45309).copy(alpha = 0.62f), Offset(2080f * s, 4160f * s), androidx.compose.ui.geometry.Size(3720f * s, 1640f * s)) // Desert Dunes
+            // Lush bright grassy island base
+            drawRect(Color(0xFF22C55E).copy(alpha = 0.78f), Offset(0f, 0f), androidx.compose.ui.geometry.Size(GameEngine.WORLD_SIZE * s, GameEngine.WORLD_SIZE * s))
+            // Subtle biome accents (Ancient Ruins NE & Desert Dunes SE)
+            drawRect(Color(0xFF1E3A5F).copy(alpha = 0.55f), Offset(3200f * s, 0f), androidx.compose.ui.geometry.Size(2600f * s, 2100f * s))
+            drawRect(Color(0xFFF59E0B).copy(alpha = 0.65f), Offset(2800f * s, 4200f * s), androidx.compose.ui.geometry.Size(3000f * s, 1600f * s))
+
+            // Blue water lakes & wooden plank bridges on MiniMap!
+            engine.mapProps.forEach { prop ->
+                when (prop.kind) {
+                    com.example.model.MapPropKind.WATER_LAKE,
+                    com.example.model.MapPropKind.OASIS_POOL -> {
+                        drawOval(
+                            color = Color(0xFF0EA5E9),
+                            topLeft = Offset((prop.x - prop.radius) * s, (prop.y - prop.radius * 0.72f) * s),
+                            size = androidx.compose.ui.geometry.Size(prop.radius * 2f * s, prop.radius * 1.44f * s),
+                        )
+                    }
+                    com.example.model.MapPropKind.WOOD_BRIDGE_H -> {
+                        drawRect(
+                            color = Color(0xFFB45309),
+                            topLeft = Offset((prop.x - prop.radius) * s, (prop.y - 52f) * s),
+                            size = androidx.compose.ui.geometry.Size(prop.radius * 2f * s, 104f * s),
+                        )
+                    }
+                    com.example.model.MapPropKind.WOOD_BRIDGE_V -> {
+                        drawRect(
+                            color = Color(0xFFB45309),
+                            topLeft = Offset((prop.x - 52f) * s, (prop.y - prop.radius) * s),
+                            size = androidx.compose.ui.geometry.Size(104f * s, prop.radius * 2f * s),
+                        )
+                    }
+                    else -> {}
+                }
+            }
 
             // Central 4 iconic landmarks
             drawRect(KaosRoyalBlue.copy(alpha = 0.75f), Offset(2610f * s, 2610f * s), androidx.compose.ui.geometry.Size(580f * s, 580f * s))

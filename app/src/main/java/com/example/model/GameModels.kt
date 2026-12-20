@@ -52,6 +52,40 @@ enum class Semester(val labelAr: String) {
     THIRD("الفصل الثالث"),
 }
 
+enum class Difficulty(
+    val labelAr: String,
+    val descAr: String,
+    val botSpeedMult: Float,
+    val botDamageMult: Float,
+    val quizBonusSeconds: Float,
+    val accentColor: Color,
+) {
+    EASY(
+        labelAr = "سهل",
+        descAr = "أعداء أبطأ وأسئلة علوم مبسطة وممتعة",
+        botSpeedMult = 0.72f,
+        botDamageMult = 0.65f,
+        quizBonusSeconds = 6f,
+        accentColor = Color(0xFF22C55E),
+    ),
+    MEDIUM(
+        labelAr = "متوسط",
+        descAr = "توازن ممتع وأسئلة نافس قياسية",
+        botSpeedMult = 1.0f,
+        botDamageMult = 1.0f,
+        quizBonusSeconds = 0f,
+        accentColor = Color(0xFFF59E0B),
+    ),
+    HARD(
+        labelAr = "صعب",
+        descAr = "أعداء أسرع وتحدي نافس متقدم",
+        botSpeedMult = 1.28f,
+        botDamageMult = 1.25f,
+        quizBonusSeconds = -2f,
+        accentColor = Color(0xFFEF4444),
+    ),
+}
+
 enum class HeroClass(
     val id: String,
     val titleAr: String,
@@ -307,6 +341,11 @@ data class LootChest(
 
 enum class MapPropKind {
     FOREST_TREE,
+    PINE_TREE,
+    BOULDER_ROCK,
+    WATER_LAKE,
+    WOOD_BRIDGE_H,
+    WOOD_BRIDGE_V,
     DESERT_DUNE,
     OASIS_POOL,
     RUIN_PILLAR,
@@ -540,4 +579,5 @@ data class GameHudState(
     val feedbackFlashText: String? = null,
     val cameraMode: CameraMode = CameraMode.FIRST_PERSON,
     val backAccessory: BackAccessory = BackAccessory.ROYAL_CAPE,
+    val difficulty: Difficulty = Difficulty.EASY,
 )

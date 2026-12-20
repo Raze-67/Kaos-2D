@@ -60,6 +60,7 @@ import com.example.data.CloudUiState
 import com.example.data.LeaderboardEntry
 import com.example.data.LobbyRoom
 import com.example.model.BackAccessory
+import com.example.model.Difficulty
 import com.example.model.HeroClass
 import com.example.model.PlayerProfile
 import com.example.model.Semester
@@ -91,7 +92,7 @@ fun LobbyScreen(
     onStartLobbyMatch: () -> Unit,
     onClearOnlineError: () -> Unit,
     onLogout: () -> Unit,
-    onStartBattle: (HeroClass, Subject, Semester, Boolean) -> Unit,
+    onStartBattle: (HeroClass, Subject, Semester, Boolean, Difficulty) -> Unit,
     selectedBackAccessory: BackAccessory = BackAccessory.ROYAL_CAPE,
     onSelectBackAccessory: (BackAccessory) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -113,6 +114,7 @@ fun LobbyScreen(
     var equipGolden by remember(profile.equipGoldenSkin, profile.unlockedGoldenSkin) {
         mutableStateOf(profile.unlockedGoldenSkin && profile.equipGoldenSkin)
     }
+    var selectedDifficulty by remember { mutableStateOf(Difficulty.EASY) }
     var chosenAccessory by remember(selectedBackAccessory) { mutableStateOf(selectedBackAccessory) }
 
     val openRoomsCount = (waitingLobbiesState as? CloudUiState.Success)?.data?.size ?: 0
@@ -383,16 +385,55 @@ fun LobbyScreen(
                 }
             }
 
-            // Back Accessory (وشاح / أجنحة / راية / نفاثة) selector row
+            // Difficulty Level + Back Accessory row (compact for landscape)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "المستوى:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = KaosGoldBright,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Difficulty.entries.forEach { diff ->
+                        val active = diff == selectedDifficulty
+                        Box(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) diff.accentColor else KaosNavyDeep.copy(alpha = 0.88f))
+                                .border(
+                                    width = if (active) 2.5.dp else 1.dp,
+                                    color = if (active) Color.White else diff.accentColor.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable { selectedDifficulty = diff }
+                                .padding(horizontal = 14.dp)
+                                .testTag("difficulty_${diff.name.lowercase()}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = diff.labelAr,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) KaosNavyDeep else Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
                 Text(
-                    text = "خلفية البطل:",
+                    text = "خلفية:",
                     style = MaterialTheme.typography.labelLarge,
-                    color = KaosGoldBright,
+                    color = KaosElectricCyan,
                     fontWeight = FontWeight.Bold,
                 )
                 LazyRow(
@@ -415,7 +456,7 @@ fun LobbyScreen(
                                     chosenAccessory = acc
                                     onSelectBackAccessory(acc)
                                 }
-                                .padding(horizontal = 12.dp)
+                                .padding(horizontal = 11.dp)
                                 .testTag("back_accessory_${acc.id}"),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -439,18 +480,30 @@ fun LobbyScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Rounded.Groups, contentDescription = null, tint = KaosElectricCyan, modifier = Modifier.size(20.dp))
                     val roomHint = if (activeLobby != null) " • غرفة ${activeLobby.code}" else ""
-                    Text(
-                        text = "${selectedHero.titleAr} • ${selectedSubject.labelAr} • ${selectedSemester.labelAr}$roomHint",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = KaosIceWhite,
-                    )
+                    Column {
+                        Text(
+                            text = "${selectedHero.titleAr} • ${selectedSubject.labelAr} • ${selectedDifficulty.labelAr}$roomHint",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = KaosIceWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = selectedDifficulty.descAr,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = selectedDifficulty.accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Button(
-                    onClick = { onStartBattle(selectedHero, selectedSubject, selectedSemester, equipGolden) },
+                    onClick = { onStartBattle(selectedHero, selectedSubject, selectedSemester, equipGolden, selectedDifficulty) },
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = KaosGold,
