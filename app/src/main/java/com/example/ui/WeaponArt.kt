@@ -16,8 +16,6 @@ fun weaponDrawableRes(type: WeaponType, rarity: WeaponRarity = WeaponRarity.COMM
         WeaponType.DRUM_GUN -> if (rarity == WeaponRarity.LEGENDARY) R.drawable.sprite_weapon_mythic_smg else R.drawable.sprite_weapon_drum_gun
         WeaponType.MYTHIC_SMG -> R.drawable.sprite_weapon_mythic_smg
         WeaponType.LAST_BREATH_PISTOL -> R.drawable.sprite_weapon_clutch_pistol
-        WeaponType.SWORD -> R.drawable.sprite_item_hammer_1
-        WeaponType.SPEAR -> R.drawable.sprite_item_hammer_2
         WeaponType.MINI_SHIELD -> R.drawable.sprite_item_mini_shield
         WeaponType.BIG_SHIELD -> R.drawable.sprite_item_big_shield
         WeaponType.INFINITY_SHIELD -> R.drawable.sprite_item_infinity_shield
@@ -25,5 +23,11 @@ fun weaponDrawableRes(type: WeaponType, rarity: WeaponRarity = WeaponRarity.COMM
         WeaponType.GRENADE_LAUNCHER -> R.drawable.sprite_weapon_heavy_ar
         WeaponType.SILENT_SNIPER -> R.drawable.sprite_weapon_burst_ar
         WeaponType.MINES -> R.drawable.sprite_item_hammer_2
+        WeaponType.FAST_SMG,
+        WeaponType.ELECTRIC_AR,
+        WeaponType.CLOSE_SHOTGUN,
+        WeaponType.LEGENDARY_MINIGUN,
+        WeaponType.LASER_BOW,
+        WeaponType.PLASMA_CANNON -> null
     }
 }

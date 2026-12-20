@@ -374,12 +374,20 @@ fun GameHudOverlay(
                                 .clickable { onSelectWeapon(index) }
                                 .testTag("weapon_slot_$index"),
                         ) {
-                            // Weapon / Item image centered cleanly
+                            // Weapon / Item image or custom glowing vector centered cleanly
                             if (spriteRes != null) {
                                 Image(
                                     painter = painterResource(id = spriteRes),
                                     contentDescription = weapon.type.labelAr,
                                     contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(top = 6.dp, bottom = 14.dp, start = 4.dp, end = 4.dp)
+                                        .fillMaxSize(),
+                                )
+                            } else if (weapon.type.isLegendaryGlowingWeapon()) {
+                                LegendaryWeaponIcon(
+                                    type = weapon.type,
                                     modifier = Modifier
                                         .align(Alignment.Center)
                                         .padding(top = 6.dp, bottom = 14.dp, start = 4.dp, end = 4.dp)
@@ -539,36 +547,53 @@ private fun MiniMap(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xCC071120))
-            .border(1.5.dp, KaosElectricCyan.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+            .background(Color(0xDD071120))
+            .border(1.5.dp, KaosElectricCyan.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
             if (tick < 0L) return@Canvas
             val s = size.width / GameEngine.WORLD_SIZE
-            // Zone dots/regions
-            drawRect(KaosRoyalBlue.copy(alpha = 0.55f), Offset(1010f * s, 1010f * s), androidx.compose.ui.geometry.Size(580f * s, 580f * s))
-            drawRect(Color(0xFF16A34A).copy(alpha = 0.55f), Offset(960f * s, 1840f * s), androidx.compose.ui.geometry.Size(680f * s, 360f * s))
-            drawRect(KaosElectricCyan.copy(alpha = 0.45f), Offset(940f * s, 360f * s), androidx.compose.ui.geometry.Size(720f * s, 380f * s))
-            drawRect(KaosTigerYellow.copy(alpha = 0.55f), Offset(1860f * s, 1060f * s), androidx.compose.ui.geometry.Size(460f * s, 480f * s))
+
+            // Outer 3 new biomes across the 5x massive world
+            drawRect(Color(0xFF065F46).copy(alpha = 0.65f), Offset(0f, 0f), androidx.compose.ui.geometry.Size(2080f * s, GameEngine.WORLD_SIZE * s)) // Green Forest
+            drawRect(Color(0xFF1E3A5F).copy(alpha = 0.65f), Offset(2080f * s, 0f), androidx.compose.ui.geometry.Size(3720f * s, 2160f * s)) // Ancient Ruins
+            drawRect(Color(0xFFB45309).copy(alpha = 0.62f), Offset(2080f * s, 4160f * s), androidx.compose.ui.geometry.Size(3720f * s, 1640f * s)) // Desert Dunes
+
+            // Central 4 iconic landmarks
+            drawRect(KaosRoyalBlue.copy(alpha = 0.75f), Offset(2610f * s, 2610f * s), androidx.compose.ui.geometry.Size(580f * s, 580f * s))
+            drawRect(Color(0xFF16A34A).copy(alpha = 0.75f), Offset(2580f * s, 3860f * s), androidx.compose.ui.geometry.Size(640f * s, 466f * s))
+            drawRect(KaosElectricCyan.copy(alpha = 0.65f), Offset(2580f * s, 1520f * s), androidx.compose.ui.geometry.Size(640f * s, 420f * s))
+            drawRect(KaosTigerYellow.copy(alpha = 0.75f), Offset(3920f * s, 2640f * s), androidx.compose.ui.geometry.Size(520f * s, 520f * s))
 
             // Storm circle
             drawCircle(
-                color = Color.White.copy(alpha = 0.7f),
+                color = Color.White.copy(alpha = 0.75f),
                 radius = engine.stormRadius * s,
                 center = Offset(engine.stormCenterX * s, engine.stormCenterY * s),
-                style = Stroke(width = 1.5f),
+                style = Stroke(width = 1.6f),
             )
 
-            // Scientist chest radar!
-            if (engine.player?.heroClass?.chestRadar == true) {
-                engine.chests.filter { !it.opened }.forEach { ch ->
-                    drawCircle(KaosGoldBright, 2.2f, Offset(ch.x * s, ch.y * s))
-                }
+            // Science loot chests (supply drops glow cyan, Scientist sees all clearly!)
+            val radar = engine.player?.heroClass?.chestRadar == true
+            engine.chests.filter { !it.opened && (radar || it.isSupplyDrop) }.forEach { ch ->
+                drawCircle(
+                    color = if (ch.isSupplyDrop) KaosElectricCyan else KaosGoldBright,
+                    radius = if (ch.isSupplyDrop) 3.1f else 2.0f,
+                    center = Offset(ch.x * s, ch.y * s),
+                )
+            }
+
+            // Center Legendary Minigun glowing marker!
+            if (engine.centerMinigun.available) {
+                val mx = engine.centerMinigun.x * s
+                val my = engine.centerMinigun.y * s
+                drawCircle(KaosGoldBright.copy(alpha = 0.45f), 6.2f, Offset(mx, my))
+                drawCircle(KaosGoldBright, 3.6f, Offset(mx, my))
             }
 
             // Boss dot
             engine.boss?.takeIf { it.alive }?.let { b ->
-                drawCircle(KaosTigerYellow, 4f, Offset(b.x * s, b.y * s))
+                drawCircle(KaosTigerYellow, 4.2f, Offset(b.x * s, b.y * s))
             }
 
             // Enemy bots
@@ -576,10 +601,23 @@ private fun MiniMap(
                 drawCircle(KaosDangerRed, 2.5f, Offset(bot.x * s, bot.y * s))
             }
 
-            // Player dot
+            // Player directional marker arrow
             engine.player?.takeIf { it.alive }?.let { p ->
-                drawCircle(Color.White, 4.2f, Offset(p.x * s, p.y * s))
-                drawCircle(KaosElectricCyan, 2.6f, Offset(p.x * s, p.y * s))
+                val px = p.x * s
+                val py = p.y * s
+                val cosA = kotlin.math.cos(p.angle)
+                val sinA = kotlin.math.sin(p.angle)
+                val tip = Offset(px + cosA * 6.5f, py + sinA * 6.5f)
+                val left = Offset(px - cosA * 3.5f - sinA * 4f, py - sinA * 3.5f + cosA * 4f)
+                val right = Offset(px - cosA * 3.5f + sinA * 4f, py - sinA * 3.5f - cosA * 4f)
+                val arrow = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(tip.x, tip.y)
+                    lineTo(left.x, left.y)
+                    lineTo(right.x, right.y)
+                    close()
+                }
+                drawPath(arrow, KaosElectricCyan)
+                drawCircle(Color.White, 2.4f, Offset(px, py))
             }
         }
     }

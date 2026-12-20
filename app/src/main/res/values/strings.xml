@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">KAOS</string>
+    <string name="splash_emblem_desc">شعار لعبة KAOS</string>
+    <string name="splash_tagline">ساحة المعرفة والقتال</string>
 </resources>

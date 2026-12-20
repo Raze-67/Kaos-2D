@@ -108,6 +108,11 @@ fun WeaponSwapOverlay(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(width = 58.dp, height = 34.dp),
                     )
+                } else if (incomingWeapon.type.isLegendaryGlowingWeapon()) {
+                    LegendaryWeaponIcon(
+                        type = incomingWeapon.type,
+                        modifier = Modifier.size(width = 58.dp, height = 34.dp),
+                    )
                 }
                 Text(
                     text = incomingWeapon.type.labelAr,
@@ -163,6 +168,13 @@ fun WeaponSwapOverlay(
                                 painter = painterResource(id = slotSprite),
                                 contentDescription = slotWeapon.type.labelAr,
                                 contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(34.dp),
+                            )
+                        } else if (slotWeapon.type.isLegendaryGlowingWeapon()) {
+                            LegendaryWeaponIcon(
+                                type = slotWeapon.type,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(34.dp),

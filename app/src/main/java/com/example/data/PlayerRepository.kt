@@ -135,6 +135,52 @@ class PlayerRepository(
         return AuthResult.Success(accountJsonToProfile(id, acc))
     }
 
+    suspend fun enterQuickGuest(displayNameRaw: String): AuthResult {
+        val displayName = displayNameRaw.trim().take(20)
+        if (displayName.length < 2) {
+            return AuthResult.Error("اكتب اسمك أولاً (حرفين على الأقل)")
+        }
+
+        val prefs = context.kaosDataStore.data.first()
+        val accounts = parseAccounts(prefs[Keys.ACCOUNTS_JSON])
+        val currentActive = prefs[Keys.ACTIVE_IDENTIFIER] ?: ""
+
+        val id = if (currentActive.startsWith("guest_") && accounts.has(currentActive)) {
+            currentActive
+        } else {
+            val bytes = ByteArray(4).also { SecureRandom().nextBytes(it) }
+            val code = bytes.joinToString("") { "%02x".format(it) }.take(6)
+            "guest_$code"
+        }
+
+        val acc = if (accounts.has(id)) {
+            accounts.getJSONObject(id).apply {
+                put("name", displayName)
+            }
+        } else {
+            JSONObject().apply {
+                put("name", displayName)
+                put("salt", "")
+                put("hash", "")
+                put("wins", 0)
+                put("matchesPlayed", 0)
+                put("unlockedGoldenSkin", false)
+                put("equipGoldenSkin", false)
+                put("selectedHero", HeroClass.SCIENTIST.id)
+                put("selectedSubject", Subject.SCIENCE.name)
+                put("selectedSemester", Semester.FIRST.name)
+            }
+        }
+        accounts.put(id, acc)
+
+        context.kaosDataStore.edit { editable ->
+            editable[Keys.ACCOUNTS_JSON] = accounts.toString()
+            editable[Keys.ACTIVE_IDENTIFIER] = id
+        }
+
+        return AuthResult.Success(accountJsonToProfile(id, acc))
+    }
+
     suspend fun logout() {
         context.kaosDataStore.edit { editable ->
             editable[Keys.ACTIVE_IDENTIFIER] = ""

@@ -86,6 +86,11 @@ fun LootOfferBanner(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(40.dp),
                     )
+                } else if (offer.type.isLegendaryGlowingWeapon()) {
+                    LegendaryWeaponIcon(
+                        type = offer.type,
+                        modifier = Modifier.size(40.dp),
+                    )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Inventory2,

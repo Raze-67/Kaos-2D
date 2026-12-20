@@ -9,8 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -28,6 +30,7 @@ import com.example.R
 import com.example.engine.GameEngine
 import com.example.model.Combatant
 import com.example.model.EntityKind
+import com.example.model.MapPropKind
 import com.example.model.MapZone
 import com.example.model.WallRect
 import com.example.model.WeaponType
@@ -78,6 +81,15 @@ private data class FpvBillboard(
     val isProjectile: Boolean = false,
     val isBench: Boolean = false,
     val isChest: Boolean = false,
+    val isSupplyDrop: Boolean = false,
+    val isMinigunPickup: Boolean = false,
+    val isPlasma: Boolean = false,
+    val isLaserArrow: Boolean = false,
+    val isElectricBullet: Boolean = false,
+    val isMinigunBullet: Boolean = false,
+    val isShotgunPellet: Boolean = false,
+    val isSmgBullet: Boolean = false,
+    val propKind: MapPropKind? = null,
 )
 
 @Composable
@@ -230,7 +242,7 @@ fun FirstPersonArenaCanvas(
                 val shade = if (hitSideNS) 1.0f else 0.72f
                 val seam = ((hitU % 80f) < 5f)
                 val base = if (xrayActive) {
-                    if (seam) KaosElectricCyan.copy(alpha = 0.72f) else KaosElectricCyan.copy(alpha = 0.18f)
+                    if (seam) KaosElectricCyan.copy(alpha = 0.85f) else Color(0xFF062C43).copy(alpha = 0.34f)
                 } else {
                     val lit = Color(
                         red = (hitColor.red * shade).coerceIn(0f, 1f),
@@ -246,6 +258,18 @@ fun FirstPersonArenaCanvas(
                     topLeft = Offset(x, topY),
                     size = Size(colWidth, sliceH),
                 )
+                if (xrayActive) {
+                    // Horizontal glowing X-Ray scan grid lines across walls
+                    for (g in 1..4) {
+                        val gy = topY + sliceH * (g / 5f)
+                        drawLine(
+                            color = KaosElectricCyan.copy(alpha = 0.45f),
+                            start = Offset(x, gy),
+                            end = Offset(x + colWidth, gy),
+                            strokeWidth = 1.6f,
+                        )
+                    }
+                }
                 // Top glowing cornice cap for crisp readability
                 val capCol = if (xrayActive) KaosElectricCyan else lerp(hitBorder, fogCol, fogAmt * 0.75f)
                 drawRect(
@@ -253,6 +277,13 @@ fun FirstPersonArenaCanvas(
                     topLeft = Offset(x, topY),
                     size = Size(colWidth, max(2f, sliceH * 0.055f)),
                 )
+                if (xrayActive) {
+                    drawRect(
+                        color = KaosElectricCyan.copy(alpha = 0.9f),
+                        topLeft = Offset(x, topY + sliceH - max(2f, sliceH * 0.04f)),
+                        size = Size(colWidth, max(2f, sliceH * 0.04f)),
+                    )
+                }
             }
         }
 
@@ -304,11 +335,11 @@ fun FirstPersonArenaCanvas(
             )
         }
 
-        // Quiz Chests
+        // Quiz Chests & Random Science Supply Drops
         engine.chests.forEach { ch ->
             val spr = if (ch.opened) sprites.chestOpened else sprites.chestClosed
             val aspect = spr.width.toFloat() / spr.height.toFloat()
-            val proj = project(ch.x, ch.y, if (ch.opened) 72f else 62f, aspect) ?: return@forEach
+            val proj = project(ch.x, ch.y, if (ch.opened) 72f else if (ch.isSupplyDrop) 78f else 62f, aspect) ?: return@forEach
             val (depth, sx, drawW) = proj
             val drawH = drawW / aspect
             val footY = horizonY + (88f * focalDist) / depth
@@ -319,9 +350,62 @@ fun FirstPersonArenaCanvas(
                 drawWidth = drawW,
                 footY = footY,
                 sprite = spr,
-                glowColor = if (!ch.opened) KaosGoldBright else null,
+                glowColor = if (!ch.opened) (if (ch.isSupplyDrop) KaosElectricCyan else KaosGoldBright) else null,
                 isChest = true,
+                isSupplyDrop = ch.isSupplyDrop && !ch.opened,
             )
+        }
+
+        // Biome Props (Forest Trees, Desert Dunes, Oasis Pools, Ancient Ruin Pillars)
+        engine.mapProps.forEach { prop ->
+            val dx = prop.x - p.x
+            val dy = prop.y - p.y
+            val depth = dx * fwdX + dy * fwdY
+            if (depth < 40f || depth > 1750f) return@forEach
+            val worldH = when (prop.kind) {
+                MapPropKind.FOREST_TREE -> 215f + (prop.variant % 3) * 32f
+                MapPropKind.RUIN_PILLAR -> 195f
+                MapPropKind.DESERT_DUNE -> 68f
+                MapPropKind.OASIS_POOL -> 24f
+            }
+            val widthRatio = when (prop.kind) {
+                MapPropKind.FOREST_TREE -> 0.72f
+                MapPropKind.RUIN_PILLAR -> 0.36f
+                MapPropKind.DESERT_DUNE -> 2.8f
+                MapPropKind.OASIS_POOL -> 3.6f
+            }
+            val proj = project(prop.x, prop.y, worldH, widthRatio) ?: return@forEach
+            val (_, sx, drawW) = proj
+            val drawH = drawW / widthRatio
+            val footY = horizonY + (88f * focalDist) / depth
+            billboards += FpvBillboard(
+                perpDist = depth,
+                screenX = sx,
+                drawHeight = drawH,
+                drawWidth = drawW,
+                footY = footY,
+                propKind = prop.kind,
+            )
+        }
+
+        // Legendary Center Minigun Pedestal!
+        if (engine.centerMinigun.available) {
+            val proj = project(engine.centerMinigun.x, engine.centerMinigun.y, 92f, 1.35f)
+            if (proj != null) {
+                val (depth, sx, drawW) = proj
+                val bob = sin(engine.worldTime * 3.8f) * (drawW * 0.08f)
+                val footY = horizonY + (74f * focalDist) / depth + bob
+                billboards += FpvBillboard(
+                    perpDist = depth,
+                    screenX = sx,
+                    drawHeight = drawW * 0.72f,
+                    drawWidth = drawW,
+                    footY = footY,
+                    glowColor = KaosGoldBright,
+                    isMinigunPickup = true,
+                    isSupplyDrop = true,
+                )
+            }
         }
 
         // Dropped Mythic Hammers
@@ -359,9 +443,15 @@ fun FirstPersonArenaCanvas(
             )
         }
 
-        // Projectiles
+        // Projectiles (distinctive VFX for Plasma, Laser Arrow, Electric AR, Minigun, Shotgun, SMG!)
         engine.projectiles.forEach { pr ->
-            val proj = project(pr.x, pr.y, pr.radius * 3.8f, 1f) ?: return@forEach
+            val projH = when {
+                pr.isPlasma -> pr.radius * 5.2f
+                pr.isMinigunBullet -> pr.radius * 4.8f
+                pr.isLaserArrow || pr.isElectricBullet -> pr.radius * 4.4f
+                else -> pr.radius * 3.8f
+            }
+            val proj = project(pr.x, pr.y, projH, 1f) ?: return@forEach
             val (depth, sx, sz) = proj
             val centerY = horizonY + (20f * focalDist) / depth
             billboards += FpvBillboard(
@@ -372,6 +462,12 @@ fun FirstPersonArenaCanvas(
                 footY = centerY,
                 glowColor = pr.color,
                 isProjectile = true,
+                isPlasma = pr.isPlasma,
+                isLaserArrow = pr.isLaserArrow,
+                isElectricBullet = pr.isElectricBullet,
+                isMinigunBullet = pr.isMinigunBullet,
+                isShotgunPellet = pr.isShotgunPellet,
+                isSmgBullet = pr.isSmgBullet,
             )
         }
 
@@ -385,27 +481,163 @@ fun FirstPersonArenaCanvas(
             if (occluded) {
                 if (xrayActive && bb.combatant != null) {
                     val topY = bb.footY - bb.drawHeight
-                    drawRoundRect(
-                        color = Color(0x44EF4444),
-                        topLeft = Offset(bb.screenX - bb.drawWidth * 0.45f, topY),
-                        size = Size(bb.drawWidth * 0.9f, bb.drawHeight),
-                        cornerRadius = CornerRadius(10f, 10f),
-                    )
-                    drawRoundRect(
-                        color = Color(0xFFFF3B30),
-                        topLeft = Offset(bb.screenX - bb.drawWidth * 0.45f, topY),
-                        size = Size(bb.drawWidth * 0.9f, bb.drawHeight),
-                        cornerRadius = CornerRadius(10f, 10f),
-                        style = Stroke(width = 3.5f),
-                    )
+                    val leftX = bb.screenX - bb.drawWidth * 0.48f
+                    val boxW = bb.drawWidth * 0.96f
+                    val bracketLen = max(8f, boxW * 0.24f)
+                    val xrayCol = if (bb.combatant.kind == EntityKind.TIGER_BOSS) KaosTigerYellow else Color(0xFFFF2D55)
+
+                    // Draw translucent glowing enemy silhouette behind the wall!
+                    bb.sprite?.let { spr ->
+                        drawImage(
+                            image = spr,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(spr.width, spr.height),
+                            dstOffset = IntOffset((bb.screenX - bb.drawWidth / 2f).toInt(), topY.toInt()),
+                            dstSize = IntSize(max(4, bb.drawWidth.toInt()), max(4, bb.drawHeight.toInt())),
+                            alpha = 0.72f,
+                            colorFilter = ColorFilter.tint(xrayCol, BlendMode.SrcIn),
+                        )
+                    }
+                    // Tactical X-Ray corner brackets
+                    drawLine(xrayCol, Offset(leftX, topY), Offset(leftX + bracketLen, topY), 3.5f)
+                    drawLine(xrayCol, Offset(leftX, topY), Offset(leftX, topY + bracketLen), 3.5f)
+                    drawLine(xrayCol, Offset(leftX + boxW, topY), Offset(leftX + boxW - bracketLen, topY), 3.5f)
+                    drawLine(xrayCol, Offset(leftX + boxW, topY), Offset(leftX + boxW, topY + bracketLen), 3.5f)
+                    drawLine(xrayCol, Offset(leftX, bb.footY), Offset(leftX + bracketLen, bb.footY), 3.5f)
+                    drawLine(xrayCol, Offset(leftX, bb.footY), Offset(leftX, bb.footY - bracketLen), 3.5f)
+                    drawLine(xrayCol, Offset(leftX + boxW, bb.footY), Offset(leftX + boxW - bracketLen, bb.footY), 3.5f)
+                    drawLine(xrayCol, Offset(leftX + boxW, bb.footY), Offset(leftX + boxW, bb.footY - bracketLen), 3.5f)
+
+                    val meters = (bb.perpDist / 38f).toInt().coerceAtLeast(1)
+                    val dp = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        textSize = 20f
+                        isFakeBoldText = true
+                        setShadowLayer(4f, 0f, 1f, android.graphics.Color.BLACK)
+                        color = if (bb.combatant.kind == EntityKind.TIGER_BOSS) android.graphics.Color.YELLOW else android.graphics.Color.rgb(255, 80, 96)
+                    }
+                    drawContext.canvas.nativeCanvas.drawText("${meters}m", bb.screenX, topY - 8f, dp)
                 }
+                return@forEach
+            }
+
+            if (bb.isMinigunPickup) {
+                val topY = bb.footY - bb.drawHeight
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, KaosGoldBright.copy(alpha = 0.45f), Color.White.copy(alpha = 0.8f)),
+                        startY = 0f,
+                        endY = bb.footY,
+                    ),
+                    topLeft = Offset(bb.screenX - max(16f, bb.drawWidth * 0.35f), 0f),
+                    size = Size(max(32f, bb.drawWidth * 0.7f), bb.footY.coerceAtLeast(10f)),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(KaosGoldBright.copy(alpha = 0.7f), Color.Transparent),
+                        center = Offset(bb.screenX, topY + bb.drawHeight * 0.5f),
+                        radius = bb.drawWidth * 0.85f,
+                    ),
+                    radius = bb.drawWidth * 0.85f,
+                    center = Offset(bb.screenX, topY + bb.drawHeight * 0.5f),
+                )
+                drawMinigunVector(bb.screenX, topY + bb.drawHeight * 0.5f, (bb.drawWidth / 96f).coerceIn(0.45f, 2.6f), engine.worldTime, rotationDeg = -10f)
                 return@forEach
             }
 
             if (bb.isProjectile && bb.glowColor != null) {
                 val r = max(4f, bb.drawWidth * 0.45f)
-                drawCircle(bb.glowColor.copy(alpha = 0.45f), r * 2.1f, Offset(bb.screenX, bb.footY))
-                drawCircle(Color.White, r * 0.72f, Offset(bb.screenX, bb.footY))
+                when {
+                    bb.isPlasma -> {
+                        drawCircle(Color(0xFFC084FC).copy(alpha = 0.52f), r * 3.1f, Offset(bb.screenX, bb.footY))
+                        drawCircle(Color(0xFFA855F7), r * 1.65f, Offset(bb.screenX, bb.footY))
+                        drawCircle(KaosElectricCyan, r * 1.05f, Offset(bb.screenX, bb.footY))
+                        drawCircle(Color.White, r * 0.55f, Offset(bb.screenX, bb.footY))
+                    }
+                    bb.isElectricBullet -> {
+                        drawCircle(KaosElectricCyan.copy(alpha = 0.58f), r * 2.5f, Offset(bb.screenX, bb.footY))
+                        drawCircle(KaosElectricCyan, r * 1.3f, Offset(bb.screenX, bb.footY), style = Stroke(width = 2.5f))
+                        drawCircle(Color.White, r * 0.85f, Offset(bb.screenX, bb.footY))
+                    }
+                    bb.isMinigunBullet -> {
+                        drawCircle(Color(0xFFF59E0B).copy(alpha = 0.62f), r * 2.6f, Offset(bb.screenX, bb.footY))
+                        drawCircle(KaosGoldBright, r * 1.35f, Offset(bb.screenX, bb.footY))
+                        drawCircle(Color.White, r * 0.7f, Offset(bb.screenX, bb.footY))
+                    }
+                    bb.isShotgunPellet -> {
+                        drawCircle(Color(0xFFF97316).copy(alpha = 0.55f), r * 2.0f, Offset(bb.screenX, bb.footY))
+                        drawCircle(Color(0xFFEF4444), r * 1.15f, Offset(bb.screenX, bb.footY))
+                        drawCircle(KaosGoldBright, r * 0.55f, Offset(bb.screenX, bb.footY))
+                    }
+                    bb.isSmgBullet -> {
+                        drawCircle(Color(0xFF22D3EE).copy(alpha = 0.55f), r * 1.9f, Offset(bb.screenX, bb.footY))
+                        drawCircle(Color.White, r * 0.72f, Offset(bb.screenX, bb.footY))
+                    }
+                    bb.isLaserArrow -> {
+                        drawOval(KaosElectricCyan.copy(alpha = 0.55f), Offset(bb.screenX - r * 2.4f, bb.footY - r * 0.7f), Size(r * 4.8f, r * 1.4f))
+                        drawCircle(Color.White, r * 0.85f, Offset(bb.screenX, bb.footY))
+                    }
+                    else -> {
+                        drawCircle(bb.glowColor.copy(alpha = 0.45f), r * 2.1f, Offset(bb.screenX, bb.footY))
+                        drawCircle(Color.White, r * 0.72f, Offset(bb.screenX, bb.footY))
+                    }
+                }
+                return@forEach
+            }
+
+            if (bb.propKind != null) {
+                val topY = bb.footY - bb.drawHeight
+                val fogAmt = ((bb.perpDist - 350f) / 1450f).coerceIn(0f, 0.72f)
+                when (bb.propKind) {
+                    MapPropKind.FOREST_TREE -> {
+                        // Trunk + lush layered pine/oak canopy
+                        val trunkW = max(5f, bb.drawWidth * 0.22f)
+                        val trunkH = bb.drawHeight * 0.40f
+                        drawRect(
+                            color = lerp(Color(0xFF5C3A21), fogCol, fogAmt),
+                            topLeft = Offset(bb.screenX - trunkW * 0.5f, bb.footY - trunkH),
+                            size = Size(trunkW, trunkH),
+                        )
+                        drawCircle(lerp(Color(0xFF14532D), fogCol, fogAmt), bb.drawWidth * 0.55f, Offset(bb.screenX, topY + bb.drawHeight * 0.42f))
+                        drawCircle(lerp(Color(0xFF16A34A), fogCol, fogAmt), bb.drawWidth * 0.44f, Offset(bb.screenX - bb.drawWidth * 0.1f, topY + bb.drawHeight * 0.28f))
+                        drawCircle(lerp(Color(0xFF4ADE80), fogCol, fogAmt), bb.drawWidth * 0.24f, Offset(bb.screenX - bb.drawWidth * 0.16f, topY + bb.drawHeight * 0.18f))
+                    }
+                    MapPropKind.RUIN_PILLAR -> {
+                        val pw = max(8f, bb.drawWidth)
+                        drawRect(
+                            color = lerp(Color(0xFF334155), fogCol, fogAmt),
+                            topLeft = Offset(bb.screenX - pw * 0.5f, topY),
+                            size = Size(pw, bb.drawHeight),
+                        )
+                        drawRect(
+                            color = lerp(Color(0xFF64748B), fogCol, fogAmt),
+                            topLeft = Offset(bb.screenX - pw * 0.58f, topY),
+                            size = Size(pw * 1.16f, max(4f, bb.drawHeight * 0.08f)),
+                        )
+                        drawLine(
+                            color = KaosElectricCyan.copy(alpha = 0.78f * (1f - fogAmt * 0.6f)),
+                            start = Offset(bb.screenX, topY + bb.drawHeight * 0.18f),
+                            end = Offset(bb.screenX, bb.footY - bb.drawHeight * 0.14f),
+                            strokeWidth = max(2f, pw * 0.12f),
+                        )
+                    }
+                    MapPropKind.DESERT_DUNE -> {
+                        val path = Path().apply {
+                            moveTo(bb.screenX - bb.drawWidth * 0.5f, bb.footY)
+                            quadraticTo(bb.screenX, topY, bb.screenX + bb.drawWidth * 0.5f, bb.footY)
+                            close()
+                        }
+                        drawPath(path, lerp(Color(0xFFD97706), fogCol, fogAmt))
+                    }
+                    MapPropKind.OASIS_POOL -> {
+                        drawOval(
+                            color = lerp(Color(0xFF22D3EE), fogCol, fogAmt).copy(alpha = 0.78f),
+                            topLeft = Offset(bb.screenX - bb.drawWidth * 0.5f, bb.footY - bb.drawHeight * 0.6f),
+                            size = Size(bb.drawWidth, max(6f, bb.drawHeight)),
+                        )
+                    }
+                }
                 return@forEach
             }
 
@@ -415,6 +647,20 @@ fun FirstPersonArenaCanvas(
                 drawRoundRect(bb.glowColor, Offset(bb.screenX - bb.drawWidth / 2f, topY), Size(bb.drawWidth, bb.drawHeight), CornerRadius(8f, 8f), style = Stroke(width = 3f))
                 drawCircle(KaosGoldBright, max(3f, bb.drawWidth * 0.14f), Offset(bb.screenX, topY + bb.drawHeight * 0.45f))
                 return@forEach
+            }
+
+            // Glowing vertical sky beacon on random Science Supply Drop chests!
+            if (bb.isSupplyDrop) {
+                val beamW = max(14f, bb.drawWidth * 0.46f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, KaosElectricCyan.copy(alpha = 0.46f), Color.White.copy(alpha = 0.75f)),
+                        startY = 0f,
+                        endY = bb.footY - bb.drawHeight * 0.4f,
+                    ),
+                    topLeft = Offset(bb.screenX - beamW * 0.5f, 0f),
+                    size = Size(beamW, (bb.footY - bb.drawHeight * 0.4f).coerceAtLeast(10f)),
+                )
             }
 
             val topY = bb.footY - bb.drawHeight
@@ -499,9 +745,75 @@ fun FirstPersonArenaCanvas(
             }
         }
 
+        // 4b. Projected Shockwave Rings, Lightning Bolts & Floating Damage Numbers in 3D space!
+        engine.shockwaves.forEach { sw ->
+            val proj = project(sw.x, sw.y, sw.radius * 2f, 1f) ?: return@forEach
+            val (depth, sx, radW) = proj
+            val groundY = horizonY + (88f * focalDist) / depth
+            val alpha = (sw.life / sw.maxLife).coerceIn(0f, 1f)
+            val rx = (radW * 0.9f).coerceAtLeast(18f)
+            val ry = (rx * 0.24f).coerceAtLeast(8f)
+            drawOval(
+                color = sw.color.copy(alpha = alpha * 0.9f),
+                topLeft = Offset(sx - rx, groundY - ry),
+                size = Size(rx * 2f, ry * 2f),
+                style = Stroke(width = 6f * alpha + 2f),
+            )
+            drawOval(
+                color = Color.White.copy(alpha = alpha * 0.55f),
+                topLeft = Offset(sx - rx * 0.85f, groundY - ry * 0.85f),
+                size = Size(rx * 1.7f, ry * 1.7f),
+                style = Stroke(width = 2.5f),
+            )
+        }
+
+        engine.lightningBolts.forEach { bolt ->
+            val alpha = (bolt.life / bolt.maxLife).coerceIn(0f, 1f)
+            if (bolt.points.size < 2) return@forEach
+            val path = Path()
+            var started = false
+            bolt.points.forEach { (lx, ly) ->
+                val proj = project(lx, ly, 40f, 1f) ?: return@forEach
+                val (depth, sx, _) = proj
+                val sy = horizonY + (12f * focalDist) / depth
+                if (!started) {
+                    path.moveTo(sx, sy)
+                    started = true
+                } else {
+                    path.lineTo(sx, sy)
+                }
+            }
+            if (started) {
+                drawPath(path, bolt.color.copy(alpha = alpha), style = Stroke(width = bolt.width + 2f, cap = StrokeCap.Round))
+                drawPath(path, Color.White.copy(alpha = alpha * 0.85f), style = Stroke(width = bolt.width * 0.45f, cap = StrokeCap.Round))
+            }
+        }
+
+        engine.floatingTexts.forEach { ft ->
+            val proj = project(ft.x, ft.y, 80f, 1f) ?: return@forEach
+            val (depth, sx, _) = proj
+            val rise = (1f - (ft.life / ft.maxLife).coerceIn(0f, 1f)) * 56f
+            val sy = horizonY - (36f * focalDist) / depth - rise
+            val alpha = (ft.life / ft.maxLife).coerceIn(0f, 1f)
+            val ftp = android.graphics.Paint().apply {
+                isAntiAlias = true
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = (24f * ft.scale * (480f / depth).coerceIn(0.75f, 1.35f))
+                isFakeBoldText = true
+                setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
+                color = android.graphics.Color.argb(
+                    (alpha * 255).toInt(),
+                    (ft.color.red * 255).toInt(),
+                    (ft.color.green * 255).toInt(),
+                    (ft.color.blue * 255).toInt(),
+                )
+            }
+            drawContext.canvas.nativeCanvas.drawText(ft.text, sx, sy, ftp)
+        }
+
         // 5. Speed / wind edge streaks when moving fast so FPS motion feels silky!
         if (movingFrac > 0.35f || p.doubleFireTimer > 0f || p.mythicPowerTimer > 0f) {
-            drawSpeedLines(engine.worldTime, movingFrac, if (p.mythicPowerTimer > 0f) KaosElectricCyan else Color.White)
+            drawSpeedLines(engine.worldTime, movingFrac, if (p.doubleFireTimer > 0f) KaosGoldBright else if (p.mythicPowerTimer > 0f) KaosElectricCyan else Color.White)
         }
 
         // 6. Center First-Person ADS Reticle (matches equipped weapon!)
@@ -517,7 +829,25 @@ fun FirstPersonArenaCanvas(
             viewportH = h,
         )
 
-        // 8. Soft floating Storm vignette & Fusion Sky Flash
+        // 8. Soft floating Storm, X-Ray, Focus Charge & Fusion Sky vignettes
+        if (xrayActive) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Transparent, KaosElectricCyan.copy(alpha = 0.24f)),
+                    center = Offset(w * 0.5f, h * 0.5f),
+                    radius = size.maxDimension * 0.68f,
+                ),
+            )
+        } else if (p.isChargingFocus) {
+            val pulse = 0.14f + 0.10f * sin(engine.worldTime * 18f)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Transparent, KaosGoldBright.copy(alpha = pulse)),
+                    center = Offset(w * 0.5f, h * 0.5f),
+                    radius = size.maxDimension * 0.66f,
+                ),
+            )
+        }
         if (inStorm) {
             drawRect(
                 brush = Brush.radialGradient(
@@ -550,6 +880,9 @@ private fun zonePalette(zone: MapZone, inStorm: Boolean): ZonePalette {
         MapZone.WAVE_STADIUM -> ZonePalette(Color(0xFF0C4A6E), Color(0xFF38BDF8), Color(0xFF14532D), Color(0xFF16A34A), Color(0xFF7DD3FC))
         MapZone.BLUE_ENERGY_STATIONS -> ZonePalette(Color(0xFF042F2E), Color(0xFF0F766E), Color(0xFF134E4A), Color(0xFF0D9488), Color(0xFF5EEAD4))
         MapZone.TIGER_STRONGHOLD -> ZonePalette(Color(0xFF271405), Color(0xFF78350F), Color(0xFF451A03), Color(0xFFB45309), Color(0xFFF59E0B))
+        MapZone.GREEN_FOREST -> ZonePalette(Color(0xFF064E3B), Color(0xFF10B981), Color(0xFF14532D), Color(0xFF22C55E), Color(0xFF6EE7B7))
+        MapZone.DESERT_DUNES -> ZonePalette(Color(0xFF7C2D12), Color(0xFFF59E0B), Color(0xFF92400E), Color(0xFFD97706), Color(0xFFFDE68A))
+        MapZone.ANCIENT_RUINS -> ZonePalette(Color(0xFF0F172A), Color(0xFF1E3A5F), Color(0xFF1E293B), Color(0xFF334155), Color(0xFF38BDF8))
     }
 }
 
@@ -617,43 +950,114 @@ private fun DrawScope.drawSpeedLines(worldTime: Float, intensity: Float, color: 
 
 private fun DrawScope.drawFpvReticle(p: Combatant, engine: GameEngine, cx: Float, cy: Float) {
     val type = p.activeWeapon.type
+    val inClutch = p.hp <= p.maxHp * 0.45f || engine.combatants.count { it.alive } <= 3
     when {
         p.hasMythicHammer -> {
-            drawArc(KaosElectricCyan, 150f, 240f, false, Offset(cx - 26f, cy - 26f), Size(52f, 52f), style = Stroke(3.5f))
-            drawCircle(KaosGoldBright, 5f, Offset(cx, cy))
+            val spin = engine.worldTime * 110f
+            drawArc(KaosElectricCyan, spin, 110f, false, Offset(cx - 28f, cy - 28f), Size(56f, 56f), style = Stroke(3.6f, cap = StrokeCap.Round))
+            drawArc(KaosGoldBright, spin + 180f, 110f, false, Offset(cx - 28f, cy - 28f), Size(56f, 56f), style = Stroke(3.6f, cap = StrokeCap.Round))
+            drawCircle(KaosGoldBright, 5.5f, Offset(cx, cy))
+        }
+        type == WeaponType.LEGENDARY_MINIGUN -> {
+            val spin = engine.worldTime * 190f
+            for (k in 0 until 6) {
+                drawArc(
+                    if (k % 2 == 0) KaosGoldBright else KaosElectricCyan,
+                    spin + k * 60f,
+                    36f,
+                    false,
+                    Offset(cx - 38f, cy - 38f),
+                    Size(76f, 76f),
+                    style = Stroke(4.2f, cap = StrokeCap.Round),
+                )
+            }
+            drawCircle(KaosGoldBright, 5.2f, Offset(cx, cy))
+        }
+        type == WeaponType.ELECTRIC_AR -> {
+            val pulse = 0.85f + 0.15f * sin(engine.worldTime * 16f)
+            val r = 28f * pulse
+            rotate(degrees = 45f, pivot = Offset(cx, cy)) {
+                drawRect(KaosElectricCyan, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(2.6f))
+            }
+            drawLine(Color.White, Offset(cx - 40f, cy), Offset(cx - 10f, cy), 2f)
+            drawLine(Color.White, Offset(cx + 10f, cy), Offset(cx + 40f, cy), 2f)
+            drawLine(Color.White, Offset(cx, cy - 40f), Offset(cx, cy - 10f), 2f)
+            drawLine(Color.White, Offset(cx, cy + 10f), Offset(cx, cy + 40f), 2f)
+            drawCircle(KaosElectricCyan, 4.2f, Offset(cx, cy))
+        }
+        type == WeaponType.LASER_BOW -> {
+            val r = 24f
+            rotate(degrees = 45f, pivot = Offset(cx, cy)) {
+                drawRect(KaosElectricCyan, Offset(cx - r, cy - r), Size(r * 2f, r * 2f), style = Stroke(2.4f))
+            }
+            drawLine(KaosElectricCyan.copy(alpha = 0.85f), Offset(cx - 38f, cy), Offset(cx - 10f, cy), 2f)
+            drawLine(KaosElectricCyan.copy(alpha = 0.85f), Offset(cx + 10f, cy), Offset(cx + 38f, cy), 2f)
+            drawCircle(Color.White, 4f, Offset(cx, cy))
+        }
+        type == WeaponType.PLASMA_CANNON -> {
+            val pulse = 0.85f + 0.15f * sin(engine.worldTime * 11f)
+            val r = 32f * pulse
+            drawCircle(Color(0x28A855F7), r, Offset(cx, cy))
+            drawCircle(Color(0xFFC084FC), r, Offset(cx, cy), style = Stroke(3.4f))
+            drawCircle(KaosElectricCyan, r * 0.56f, Offset(cx, cy), style = Stroke(2.2f))
+            drawCircle(Color.White, 4.5f, Offset(cx, cy))
         }
         type == WeaponType.LAST_BREATH_PISTOL -> {
-            drawCircle(Color(0xFFFF3B30), 17f, Offset(cx, cy), style = Stroke(2.6f))
-            drawCircle(KaosGoldBright, 4.5f, Offset(cx, cy))
-            drawLine(Color(0xFFFF3B30), Offset(cx - 26f, cy), Offset(cx - 9f, cy), 2.2f)
-            drawLine(Color(0xFFFF3B30), Offset(cx + 9f, cy), Offset(cx + 26f, cy), 2.2f)
-            drawLine(Color(0xFFFF3B30), Offset(cx, cy - 26f), Offset(cx, cy - 9f), 2.2f)
-            drawLine(Color(0xFFFF3B30), Offset(cx, cy + 9f), Offset(cx, cy + 26f), 2.2f)
+            val pulse = if (inClutch) 4f * sin(engine.worldTime * 14f) else 0f
+            val r = 18f + pulse
+            drawCircle(Color(0x55FFB703), r + 8f, Offset(cx, cy))
+            drawCircle(Color(0xFFFF3B30), r, Offset(cx, cy), style = Stroke(2.8f))
+            drawCircle(KaosGoldBright, 4.8f, Offset(cx, cy))
+            drawLine(Color(0xFFFF3B30), Offset(cx - r - 12f, cy), Offset(cx - 8f, cy), 2.4f, cap = StrokeCap.Round)
+            drawLine(Color(0xFFFF3B30), Offset(cx + 8f, cy), Offset(cx + r + 12f, cy), 2.4f, cap = StrokeCap.Round)
+            drawLine(Color(0xFFFF3B30), Offset(cx, cy - r - 12f), Offset(cx, cy - 8f), 2.4f, cap = StrokeCap.Round)
+            drawLine(Color(0xFFFF3B30), Offset(cx, cy + 8f), Offset(cx, cy + r + 12f), 2.4f, cap = StrokeCap.Round)
         }
         type == WeaponType.BURST_AR || type == WeaponType.SILENT_SNIPER -> {
-            drawCircle(Color(0x55000000), 28f, Offset(cx, cy), style = Stroke(4f))
-            drawCircle(Color.White.copy(alpha = 0.85f), 26f, Offset(cx, cy), style = Stroke(1.8f))
-            drawLine(Color(0xFFEF4444), Offset(cx - 24f, cy), Offset(cx + 24f, cy), 1.8f)
-            drawLine(Color(0xFFEF4444), Offset(cx, cy - 24f), Offset(cx, cy + 24f), 1.8f)
-            drawCircle(Color(0xFFEF4444), 3.8f, Offset(cx, cy))
+            // Optical Rifle Scope with fine ticks & 3-round burst dots
+            drawCircle(Color(0x33071120), 42f, Offset(cx, cy))
+            drawCircle(Color(0xBB071120), 42f, Offset(cx, cy), style = Stroke(6.5f))
+            drawCircle(Color.White.copy(alpha = 0.88f), 39f, Offset(cx, cy), style = Stroke(1.6f))
+            drawLine(Color(0xFFEF4444).copy(alpha = 0.9f), Offset(cx - 38f, cy), Offset(cx - 8f, cy), 1.8f)
+            drawLine(Color(0xFFEF4444).copy(alpha = 0.9f), Offset(cx + 8f, cy), Offset(cx + 38f, cy), 1.8f)
+            drawLine(Color(0xFFEF4444).copy(alpha = 0.9f), Offset(cx, cy - 38f), Offset(cx, cy - 8f), 1.8f)
+            drawLine(Color(0xFFEF4444).copy(alpha = 0.9f), Offset(cx, cy + 8f), Offset(cx, cy + 38f), 1.8f)
+            for (tick in listOf(-22f, -14f, 14f, 22f)) {
+                drawLine(Color.White.copy(alpha = 0.7f), Offset(cx + tick, cy - 4f), Offset(cx + tick, cy + 4f), 1.3f)
+                drawLine(Color.White.copy(alpha = 0.7f), Offset(cx - 4f, cy + tick), Offset(cx + 4f, cy + tick), 1.3f)
+            }
+            drawCircle(Color(0xFFFF3B30), 3.6f, Offset(cx, cy))
             if (type.burstCount > 1) {
                 for (i in 0 until type.burstCount) {
-                    drawCircle(KaosGoldBright, 3f, Offset(cx + (i - 1) * 10f, cy + 36f))
+                    drawCircle(KaosGoldBright, 3.6f, Offset(cx + (i - 1) * 12f, cy + 52f))
                 }
             }
         }
         type == WeaponType.PUMP_SHOTGUN || type == WeaponType.TACTICAL_SHOTGUN -> {
-            drawCircle(Color(0xFFF59E0B).copy(alpha = 0.82f), 30f, Offset(cx, cy), style = Stroke(2.8f))
-            for (i in 0 until 6) {
-                val a = i * (PI / 3.0).toFloat()
-                drawCircle(Color(0xFFFBBF24), 2.8f, Offset(cx + cos(a) * 14f, cy + sin(a) * 14f))
+            // Wide Orange Buckshot Spread Zone with 8 pellet indicators
+            val r = 34f
+            drawCircle(Color(0x22F59E0B), r, Offset(cx, cy))
+            drawCircle(Color(0xFFF59E0B).copy(alpha = 0.92f), r, Offset(cx, cy), style = Stroke(2.8f))
+            for (i in 0 until 8) {
+                val a = i * (PI / 4.0).toFloat()
+                drawCircle(Color(0xFFFBBF24), 2.8f, Offset(cx + cos(a) * 17f, cy + sin(a) * 17f))
             }
-            drawCircle(Color(0xFFF59E0B), 3.4f, Offset(cx, cy))
+            for (i in 0 until 4) {
+                val a = i * (PI / 2.0).toFloat()
+                drawLine(Color(0xFFF59E0B), Offset(cx + cos(a) * (r - 5f), cy + sin(a) * (r - 5f)), Offset(cx + cos(a) * (r + 8f), cy + sin(a) * (r + 8f)), 2.4f, cap = StrokeCap.Round)
+            }
+            drawCircle(Color(0xFFF59E0B), 3.8f, Offset(cx, cy))
         }
         else -> {
-            val bloom = if (engine.isFiring) 6f + 4f * sin(engine.worldTime * 24f) else 0f
-            val r = 20f + bloom
-            drawCircle(KaosElectricCyan.copy(alpha = 0.82f), r, Offset(cx, cy), style = Stroke(2.4f))
+            // Dual Cyan SMG Tracking Reticle with dynamic rapid-fire bloom
+            val bloom = if (engine.isFiring) 7f + 4f * sin(engine.worldTime * 26f) else 0f
+            val r = 21f + bloom
+            drawCircle(KaosElectricCyan.copy(alpha = 0.9f), r, Offset(cx, cy), style = Stroke(2.4f))
+            drawCircle(KaosElectricCyan.copy(alpha = 0.45f), r + 7f, Offset(cx, cy), style = Stroke(1.3f))
+            for (i in 0 until 4) {
+                val a = i * (PI / 2.0).toFloat()
+                drawLine(KaosElectricCyan, Offset(cx + cos(a) * 9f, cy + sin(a) * 9f), Offset(cx + cos(a) * (r + 11f), cy + sin(a) * (r + 11f)), 2.0f, cap = StrokeCap.Round)
+            }
             drawCircle(Color.White, 3.2f, Offset(cx, cy))
         }
     }
@@ -668,10 +1072,7 @@ private fun DrawScope.drawFpvWeaponViewmodel(
     viewportH: Float,
 ) {
     val activeW = player.activeWeapon
-    val bmp = if (player.hasMythicHammer) sprites.hammerFused
-    else weaponDrawableRes(activeW.type, activeW.rarity)?.let { sprites.weapons[it] }
-    if (bmp == null) return
-
+    val isGlowingVec = !player.hasMythicHammer && activeW.type.isLegendaryGlowingWeapon()
     val bobX = sin(engine.worldTime * 7f) * 12f * movingFrac.coerceAtMost(1f)
     val bobY = abs(cos(engine.worldTime * 7f)) * 10f * movingFrac.coerceAtMost(1f)
     val swayX = -engine.fpvTurnVelocity * 28f
@@ -679,6 +1080,44 @@ private fun DrawScope.drawFpvWeaponViewmodel(
     val kickY = kick * 32f
     val kickX = kick * 20f
     val kickRot = kick * 13f
+
+    if (isGlowingVec) {
+        val baseX = viewportW * 0.72f + bobX + swayX + kickX
+        val baseY = viewportH * 0.72f + bobY + kickY
+        val vecScale = (viewportH / (if (activeW.type == WeaponType.LEGENDARY_MINIGUN) 175f else 205f)).coerceIn(1.5f, 3.6f)
+
+        if (activeW.type == WeaponType.LASER_BOW) {
+            drawLine(KaosElectricCyan.copy(alpha = 0.55f), Offset(baseX - 30f * vecScale, baseY - 12f * vecScale), Offset(viewportW * 0.5f, viewportH * 0.48f), 6f, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(baseX - 30f * vecScale, baseY - 12f * vecScale), Offset(viewportW * 0.5f, viewportH * 0.48f), 2f, cap = StrokeCap.Round)
+        }
+        if (engine.fpvMuzzleFlashTimer > 0f) {
+            val fCol = when (activeW.type) {
+                WeaponType.PLASMA_CANNON -> Color(0xFFC084FC)
+                WeaponType.LEGENDARY_MINIGUN -> KaosGoldBright
+                WeaponType.CLOSE_SHOTGUN -> Color(0xFFF97316)
+                else -> KaosElectricCyan
+            }
+            val fRad = if (activeW.type == WeaponType.CLOSE_SHOTGUN || activeW.type == WeaponType.LEGENDARY_MINIGUN) 64f else 48f
+            drawCircle(fCol.copy(alpha = 0.78f), fRad, Offset(baseX - 42f * vecScale, baseY - 12f * vecScale))
+            drawCircle(Color.White, fRad * 0.42f, Offset(baseX - 42f * vecScale, baseY - 12f * vecScale))
+        }
+        rotate(degrees = -12f + kickRot, pivot = Offset(baseX, baseY)) {
+            drawContext.canvas.save()
+            drawContext.canvas.scale(-1f, 1f)
+            val rot = when (activeW.type) {
+                WeaponType.LEGENDARY_MINIGUN -> -4f
+                WeaponType.LASER_BOW -> -14f
+                else -> -8f
+            }
+            drawCustomWeaponVector(activeW.type, -baseX, baseY, vecScale, engine.worldTime, rotationDeg = rot)
+            drawContext.canvas.restore()
+        }
+        return
+    }
+
+    val bmp = if (player.hasMythicHammer) sprites.hammerFused
+    else weaponDrawableRes(activeW.type, activeW.rarity)?.let { sprites.weapons[it] }
+    if (bmp == null) return
 
     val drawW = if (player.hasMythicHammer) viewportH * 0.62f else if (activeW.type.isConsumable) viewportH * 0.34f else viewportH * 0.64f
     val drawH = drawW * (bmp.height.toFloat() / bmp.width.toFloat())
@@ -693,27 +1132,50 @@ private fun DrawScope.drawFpvWeaponViewmodel(
         drawLine(KaosGoldBright, muzzle, target, 2.5f, cap = StrokeCap.Round)
     }
 
-    // Muzzle flash star on fire!
-    if (engine.fpvMuzzleFlashTimer > 0f && !activeW.type.isMelee && !activeW.type.isConsumable) {
+    // Muzzle flash star (twin flash when Double Fire 2x is active!)
+    if (engine.fpvMuzzleFlashTimer > 0f && !activeW.type.isConsumable) {
         val fx = baseX - drawW * 0.30f
         val fy = baseY - drawH * 0.14f
-        drawCircle(KaosGoldBright.copy(alpha = 0.75f), 46f, Offset(fx, fy))
-        drawCircle(Color.White, 22f, Offset(fx, fy))
+        if (player.doubleFireTimer > 0f) {
+            drawCircle(Color(0xFFFF9F1C).copy(alpha = 0.78f), 42f, Offset(fx - 12f, fy - 10f))
+            drawCircle(KaosGoldBright.copy(alpha = 0.85f), 42f, Offset(fx + 14f, fy + 10f))
+            drawCircle(Color.White, 19f, Offset(fx - 12f, fy - 10f))
+            drawCircle(Color.White, 19f, Offset(fx + 14f, fy + 10f))
+        } else {
+            drawCircle(KaosGoldBright.copy(alpha = 0.75f), 46f, Offset(fx, fy))
+            drawCircle(Color.White, 22f, Offset(fx, fy))
+        }
     }
 
-    // Charging / Mythic / Golden aura behind held weapon
-    if (player.hasMythicHammer || player.hasGoldenSkin || player.isChargingFocus || player.doubleFireTimer > 0f) {
+    // Charging / Mythic / Golden aura + crackling lightning arcs behind held weapon
+    if (player.hasMythicHammer || player.hasGoldenSkin || player.isChargingFocus || player.doubleFireTimer > 0f || player.focusEnergy >= 100f) {
         val glow = when {
             player.hasMythicHammer -> KaosElectricCyan
-            player.isChargingFocus -> KaosGoldBright
+            player.isChargingFocus || player.focusEnergy >= 100f -> KaosGoldBright
             player.doubleFireTimer > 0f -> Color(0xFFFF9F1C)
             else -> KaosGoldBright
         }
         drawCircle(
-            brush = Brush.radialGradient(listOf(glow.copy(alpha = 0.5f), Color.Transparent), Offset(baseX, baseY), drawW * 0.55f),
-            radius = drawW * 0.55f,
+            brush = Brush.radialGradient(listOf(glow.copy(alpha = 0.56f), Color.Transparent), Offset(baseX, baseY), drawW * 0.62f),
+            radius = drawW * 0.62f,
             center = Offset(baseX, baseY),
         )
+        if (player.isChargingFocus || player.hasMythicHammer || player.focusEnergy >= 100f) {
+            val arcCol = if (player.hasMythicHammer) KaosElectricCyan else KaosGoldBright
+            for (k in 0 until 4) {
+                val baseA = engine.worldTime * 8f + k * (PI.toFloat() / 2f)
+                val r1 = drawW * 0.24f
+                val r2 = drawW * 0.44f
+                val midA = baseA + 0.28f * sin(engine.worldTime * 22f + k)
+                val path = Path().apply {
+                    moveTo(baseX + cos(baseA) * r1, baseY + sin(baseA) * r1)
+                    lineTo(baseX + cos(midA) * ((r1 + r2) * 0.5f), baseY + sin(midA) * ((r1 + r2) * 0.5f))
+                    lineTo(baseX + cos(baseA + 0.22f) * r2, baseY + sin(baseA + 0.22f) * r2)
+                }
+                drawPath(path, arcCol.copy(alpha = 0.9f), style = Stroke(width = 3.5f, cap = StrokeCap.Round))
+                drawPath(path, Color.White.copy(alpha = 0.8f), style = Stroke(width = 1.4f, cap = StrokeCap.Round))
+            }
+        }
     }
 
     // Flip weapon horizontally so barrel points inward toward center crosshair like a real FPS!

@@ -75,7 +75,7 @@ import com.example.ui.theme.KaosNavyDeep
 import com.example.ui.theme.KaosRoyalBlue
 
 private enum class LoginOption {
-    NAME_AND_CODE,
+    QUICK_GUEST,
     EMAIL_GOOGLE,
 }
 
@@ -85,13 +85,15 @@ fun LoginScreen(
     isLoading: Boolean,
     authError: String?,
     onGoogleSignIn: () -> Unit,
+    onQuickGuestEnter: (name: String) -> Unit,
     onLocalLogin: (name: String, passcode: String) -> Unit,
     onLocalRegister: (name: String, passcode: String) -> Unit,
     onResumeLocal: () -> Unit,
     onClearError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var option by remember { mutableStateOf(LoginOption.NAME_AND_CODE) }
+    var option by remember { mutableStateOf(LoginOption.QUICK_GUEST) }
+    var usePasscode by remember { mutableStateOf(false) }
     var isRegisterMode by remember(savedLocalProfile.identifier) {
         mutableStateOf(savedLocalProfile.identifier.isBlank())
     }
@@ -203,18 +205,18 @@ fun LoginScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     OptionTab(
-                        text = "اسم ورمز",
+                        text = "دخول سريع",
                         icon = Icons.Rounded.Person,
-                        selected = option == LoginOption.NAME_AND_CODE,
-                        testTag = "option_name_code",
+                        selected = option == LoginOption.QUICK_GUEST,
+                        testTag = "option_quick_guest",
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            option = LoginOption.NAME_AND_CODE
+                            option = LoginOption.QUICK_GUEST
                             onClearError()
                         },
                     )
                     OptionTab(
-                        text = "إيميل (Google)",
+                        text = "أونلاين (Google)",
                         icon = Icons.Rounded.Email,
                         selected = option == LoginOption.EMAIL_GOOGLE,
                         testTag = "option_email_google",
@@ -226,32 +228,34 @@ fun LoginScreen(
                     )
                 }
 
-                if (option == LoginOption.NAME_AND_CODE) {
-                    // Login / Register sub-toggle
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SubModeChip(
-                            text = "حساب جديد",
-                            selected = isRegisterMode,
-                            modifier = Modifier.weight(1f),
-                            testTag = "tab_register",
-                            onClick = {
-                                isRegisterMode = true
-                                onClearError()
-                            },
-                        )
-                        SubModeChip(
-                            text = "تسجيل الدخول",
-                            selected = !isRegisterMode,
-                            modifier = Modifier.weight(1f),
-                            testTag = "tab_login",
-                            onClick = {
-                                isRegisterMode = false
-                                onClearError()
-                            },
-                        )
+                if (option == LoginOption.QUICK_GUEST) {
+                    if (usePasscode) {
+                        // Login / Register sub-toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SubModeChip(
+                                text = "حساب جديد",
+                                selected = isRegisterMode,
+                                modifier = Modifier.weight(1f),
+                                testTag = "tab_register",
+                                onClick = {
+                                    isRegisterMode = true
+                                    onClearError()
+                                },
+                            )
+                            SubModeChip(
+                                text = "تسجيل الدخول",
+                                selected = !isRegisterMode,
+                                modifier = Modifier.weight(1f),
+                                testTag = "tab_login",
+                                onClick = {
+                                    isRegisterMode = false
+                                    onClearError()
+                                },
+                            )
+                        }
                     }
 
                     OutlinedTextField(
@@ -260,7 +264,7 @@ fun LoginScreen(
                             nameInput = it.take(20)
                             onClearError()
                         },
-                        label = { Text("اسم اللاعب") },
+                        label = { Text(if (usePasscode) "اسم اللاعب" else "اكتب اسمك فقط") },
                         leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = KaosElectricCyan) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -277,39 +281,49 @@ fun LoginScreen(
                             .testTag("local_name_input"),
                     )
 
-                    OutlinedTextField(
-                        value = codeInput,
-                        onValueChange = {
-                            codeInput = it.take(20)
-                            onClearError()
-                        },
-                        label = { Text("الرمز السري") },
-                        leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = KaosElectricCyan) },
-                        trailingIcon = {
-                            IconButton(onClick = { codeVisible = !codeVisible }) {
-                                Icon(
-                                    imageVector = if (codeVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = if (codeVisible) "إخفاء الرمز" else "إظهار الرمز",
-                                    tint = KaosIceWhite,
-                                )
-                            }
-                        },
-                        visualTransformation = if (codeVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = KaosElectricCyan,
-                            unfocusedBorderColor = KaosRoyalBlue,
-                            focusedLabelColor = KaosElectricCyan,
-                            cursorColor = KaosElectricCyan,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("local_code_input"),
-                    )
+                    if (usePasscode) {
+                        OutlinedTextField(
+                            value = codeInput,
+                            onValueChange = {
+                                codeInput = it.take(20)
+                                onClearError()
+                            },
+                            label = { Text("الرمز السري") },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = KaosElectricCyan) },
+                            trailingIcon = {
+                                IconButton(onClick = { codeVisible = !codeVisible }) {
+                                    Icon(
+                                        imageVector = if (codeVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = if (codeVisible) "إخفاء الرمز" else "إظهار الرمز",
+                                        tint = KaosIceWhite,
+                                    )
+                                }
+                            },
+                            visualTransformation = if (codeVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = KaosElectricCyan,
+                                unfocusedBorderColor = KaosRoyalBlue,
+                                focusedLabelColor = KaosElectricCyan,
+                                cursorColor = KaosElectricCyan,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("local_code_input"),
+                        )
+                    } else {
+                        Text(
+                            text = "يحصل حسابك على معرّف فريد تلقائياً للعب الفوري. الغرف الجماعية أونلاين تتطلب Google.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KaosIceWhite.copy(alpha = 0.78f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
                     if (authError != null) {
                         Text(
@@ -323,8 +337,13 @@ fun LoginScreen(
 
                     Button(
                         onClick = {
-                            if (isRegisterMode) onLocalRegister(nameInput, codeInput)
-                            else onLocalLogin(nameInput, codeInput)
+                            if (!usePasscode) {
+                                onQuickGuestEnter(nameInput)
+                            } else if (isRegisterMode) {
+                                onLocalRegister(nameInput, codeInput)
+                            } else {
+                                onLocalLogin(nameInput, codeInput)
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -339,8 +358,32 @@ fun LoginScreen(
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (isRegisterMode) "إنشاء حساب واللعب" else "دخول واللعب",
+                            text = when {
+                                !usePasscode -> "ابدأ اللعب فوراً"
+                                isRegisterMode -> "إنشاء حساب واللعب"
+                                else -> "دخول واللعب"
+                            },
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                usePasscode = !usePasscode
+                                onClearError()
+                            }
+                            .testTag("toggle_passcode_mode"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (usePasscode) "رجوع للدخول السريع بالاسم فقط" else "أو دخول / تسجيل باسم ورمز",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KaosElectricCyan,
                             fontWeight = FontWeight.Bold,
                         )
                     }

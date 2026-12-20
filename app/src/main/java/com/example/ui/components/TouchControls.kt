@@ -61,8 +61,10 @@ fun TouchControlsOverlay(
     onOpenChest: () -> Unit,
     onUseBench: () -> Unit,
     onPickupHammer: () -> Unit,
+    onPickupMinigun: () -> Unit,
     onStartFusion: () -> Unit,
     onCycleWeapon: () -> Unit,
+    onDash: () -> Unit,
     onToggleFocusCharge: () -> Unit,
     onUseCard: (SupportCardType) -> Unit,
     modifier: Modifier = Modifier,
@@ -109,6 +111,16 @@ fun TouchControlsOverlay(
                         contentColor = KaosNavyDeep,
                         testTag = "mythic_fusion_button",
                         onClick = onStartFusion,
+                    )
+                }
+                if (hud.canPickupMinigun) {
+                    ActionPillButton(
+                        text = "التقاط الميني جن الأسطوري!",
+                        icon = Icons.Rounded.FlashOn,
+                        color = KaosGoldBright,
+                        contentColor = KaosNavyDeep,
+                        testTag = "pickup_minigun_button",
+                        onClick = onPickupMinigun,
                     )
                 }
                 if (hud.canPickupHammer) {
@@ -238,11 +250,59 @@ fun TouchControlsOverlay(
                 }
             }
 
-            // Weapon Swap + Big Aim/Fire Control
+            // Fast Dash + Weapon Swap + Big Aim/Fire Control
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val dashReady = !hud.isDashing && hud.dashCooldownFraction <= 0f
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                hud.isDashing -> KaosGoldBright
+                                dashReady -> Color(0xEE0B2C4D)
+                                else -> Color(0x88071120)
+                            },
+                        )
+                        .clickable(enabled = dashReady) { onDash() }
+                        .testTag("dash_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = Color(0x44FFFFFF),
+                            radius = size.minDimension / 2f - 2f,
+                            style = Stroke(width = 3f),
+                        )
+                        val readyFrac = 1f - hud.dashCooldownFraction.coerceIn(0f, 1f)
+                        drawArc(
+                            color = if (hud.isDashing) Color.White else if (dashReady) KaosElectricCyan else KaosGoldBright,
+                            startAngle = -90f,
+                            sweepAngle = 360f * readyFrac,
+                            useCenter = false,
+                            style = Stroke(width = 4.6f),
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.FlashOn,
+                            contentDescription = "اندفاع سريع",
+                            tint = if (hud.isDashing) KaosNavyDeep else if (dashReady) KaosElectricCyan else Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (hud.isDashing) "تفادي!" else "اندفاع",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hud.isDashing) KaosNavyDeep else if (dashReady) Color.White else Color.White.copy(alpha = 0.5f),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .size(52.dp)

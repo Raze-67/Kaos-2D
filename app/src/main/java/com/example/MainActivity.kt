@@ -1,12 +1,40 @@
 package com.example
 
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -18,10 +46,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -49,27 +90,222 @@ import com.example.ui.components.WeaponSwapOverlay
 import com.example.ui.screens.GameOverScreen
 import com.example.ui.screens.LobbyScreen
 import com.example.ui.screens.LoginScreen
+import com.example.ui.theme.KaosElectricCyan
+import com.example.ui.theme.KaosGold
+import com.example.ui.theme.KaosGoldBright
+import com.example.ui.theme.KaosNavyDeep
+import com.example.ui.theme.KaosSlateText
 import com.example.ui.theme.MyApplicationTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-        insetsController.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insetsController.hide(WindowInsetsCompat.Type.systemBars())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
 
         setContent {
             MyApplicationTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    KaosAuthGate()
+                    KaosRootHost()
                 }
+            }
+        }
+        window.decorView.post { hideSystemBars() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemBars()
+        }
+    }
+
+    private fun hideSystemBars() {
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        insetsController.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insetsController.hide(WindowInsetsCompat.Type.systemBars())
+    }
+}
+
+@Composable
+private fun KaosRootHost() {
+    var splashDismissRequested by remember { mutableStateOf(false) }
+    var splashRemoved by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(850L)
+        splashDismissRequested = true
+    }
+
+    val splashAlpha by animateFloatAsState(
+        targetValue = if (splashDismissRequested) 0f else 1f,
+        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+        finishedListener = { finalValue ->
+            if (finalValue == 0f) {
+                splashRemoved = true
+            }
+        },
+        label = "kaos_splash_alpha",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KaosNavyDeep),
+    ) {
+        KaosAuthGate()
+        if (!splashRemoved) {
+            KaosSplashOverlay(
+                alpha = splashAlpha,
+                onSkip = { splashDismissRequested = true },
+            )
+        }
+    }
+}
+
+@Composable
+private fun KaosSplashOverlay(
+    alpha: Float,
+    onSkip: () -> Unit,
+) {
+    val infinite = rememberInfiniteTransition(label = "kaos_splash_pulse")
+    val pulseScale by infinite.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "kaos_emblem_scale",
+    )
+    var barStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { barStarted = true }
+    val loadBarProgress by animateFloatAsState(
+        targetValue = if (barStarted) 1f else 0f,
+        animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+        label = "kaos_splash_progress",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .alpha(alpha)
+            .background(KaosNavyDeep)
+            .testTag("kaos_splash_overlay")
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onSkip,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_kaos_hero_1797731778964),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.32f),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            KaosNavyDeep.copy(alpha = 0.88f),
+                            KaosNavyDeep.copy(alpha = 0.68f),
+                            KaosNavyDeep.copy(alpha = 0.94f),
+                        ),
+                    ),
+                ),
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(116.dp)
+                    .scale(pulseScale),
+                shape = CircleShape,
+                color = KaosNavyDeep,
+                border = BorderStroke(3.dp, KaosGold),
+                shadowElevation = 12.dp,
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_kaos_emblem_1797731777001),
+                    contentDescription = stringResource(R.string.splash_emblem_desc),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape),
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.app_name),
+                color = KaosGoldBright,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 6.sp,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.splash_tagline),
+                color = KaosSlateText,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            Box(
+                modifier = Modifier
+                    .width(168.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(
+                        width = 0.5.dp,
+                        color = KaosGold.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(50),
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(loadBarProgress)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(KaosElectricCyan, KaosGoldBright),
+                            ),
+                        ),
+                )
             }
         }
     }
@@ -164,6 +400,17 @@ private fun KaosAuthGate() {
                     authError = null
                     localSessionActive = true
                 },
+                onQuickGuestEnter = { name ->
+                    scope.launch {
+                        when (val res = localRepo.enterQuickGuest(name)) {
+                            is AuthResult.Success -> {
+                                authError = null
+                                localSessionActive = true
+                            }
+                            is AuthResult.Error -> authError = res.messageAr
+                        }
+                    }
+                },
                 onLocalLogin = { name, code ->
                     scope.launch {
                         when (val res = localRepo.loginAccount(name, code)) {
@@ -194,7 +441,7 @@ private fun KaosAuthGate() {
                             is GoogleAuthOutcome.SignedIn -> currentUser = res.user
                             GoogleAuthOutcome.Cancelled -> Unit
                             GoogleAuthOutcome.NoAuthorizedAccount ->
-                                authError = "اختر حساب Google للمتابعة أو استخدم خيار اسم ورمز"
+                                authError = "اختر حساب Google للأونلاين أو استخدم الدخول السريع بالاسم فقط"
                             is GoogleAuthOutcome.Error -> authError = res.messageAr
                         }
                         authLoading = false
@@ -288,8 +535,10 @@ private fun AuthenticatedKaosApp(
                     onOpenChest = vm::openNearestChest,
                     onUseBench = vm::useNearestUpgradeBench,
                     onPickupHammer = vm::pickupNearbyHammer,
+                    onPickupMinigun = vm::pickupCenterMinigun,
                     onStartFusion = vm::startMythicFusion,
                     onCycleWeapon = vm::cycleWeapon,
+                    onDash = vm::dash,
                     onToggleFocusCharge = vm::toggleFocusCharge,
                     onUseCard = vm::useSupportCard,
                 )

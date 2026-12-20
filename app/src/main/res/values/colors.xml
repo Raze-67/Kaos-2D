@@ -7,4 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="kaos_navy_deep">#FF0A1628</color>
+    <color name="kaos_gold">#FFFFC107</color>
 </resources>

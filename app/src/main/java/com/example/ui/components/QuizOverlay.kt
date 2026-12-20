@@ -47,11 +47,13 @@ fun QuizOverlay(
         QuizPurpose.UPGRADE_BENCH -> KaosRoyalBlue
         QuizPurpose.FREEZE_ENEMY -> KaosElectricCyan
         QuizPurpose.MYTHIC_FUSION -> KaosGold
+        QuizPurpose.CHEST_SCIENCE -> Color(0xFF10B981)
     }
     val headerText = when (quiz.purpose) {
         QuizPurpose.UPGRADE_BENCH -> "طاولة التطوير (${quiz.correctCount}/${quiz.requiredCount})"
         QuizPurpose.FREEZE_ENEMY -> "سؤال تجميد الخصم"
         QuizPurpose.MYTHIC_FUSION -> "سلسلة الدمج الأسطوري!"
+        QuizPurpose.CHEST_SCIENCE -> "صندوق علوم نادر — أجب لفتح الغنيمة!"
     }
 
     Box(

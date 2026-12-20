@@ -16,8 +16,11 @@ import com.example.model.GameHudState
 import com.example.model.HeroClass
 import com.example.model.LightningBolt
 import com.example.model.LootChest
+import com.example.model.MapProp
+import com.example.model.MapPropKind
 import com.example.model.MapZone
 import com.example.model.MatchResult
+import com.example.model.MinigunPickup
 import com.example.model.Particle
 import com.example.model.PlacedMine
 import com.example.model.Projectile
@@ -53,18 +56,21 @@ import kotlin.random.Random
 
 class GameEngine {
     companion object {
-        const val WORLD_SIZE = 2600f
-        const val ISLAND_MARGIN = 140f
-        const val PIT_CENTER_X = 1300f
-        const val PIT_CENTER_Y = 1300f
-        const val PIT_RADIUS = 105f
-        const val STADIUM_CENTER_X = 1300f
-        const val STADIUM_CENTER_Y = 2020f
-        const val ENERGY_CENTER_X = 1300f
-        const val ENERGY_CENTER_Y = 560f
-        const val TIGER_CENTER_X = 2080f
-        const val TIGER_CENTER_Y = 1300f
+        const val WORLD_SIZE = 5800f
+        const val ISLAND_MARGIN = 180f
+        const val PIT_CENTER_X = 2900f
+        const val PIT_CENTER_Y = 2900f
+        const val PIT_RADIUS = 120f
+        const val STADIUM_CENTER_X = 2900f
+        const val STADIUM_CENTER_Y = 4080f
+        const val ENERGY_CENTER_X = 2900f
+        const val ENERGY_CENTER_Y = 1720f
+        const val TIGER_CENTER_X = 4150f
+        const val TIGER_CENTER_Y = 2900f
         const val MAX_WEAPON_SLOTS = 5
+        // Central painted landmark rect inside the massive 5x world
+        const val CORE_MAP_OFFSET = 1600f
+        const val CORE_MAP_SIZE = 2600f
     }
 
     // World entities
@@ -73,6 +79,7 @@ class GameEngine {
     val benches = mutableListOf<UpgradeBench>()
     val walls = mutableListOf<WallRect>()
     val energyTowers = mutableListOf<EnergyTower>()
+    val mapProps = mutableListOf<MapProp>()
     val projectiles = mutableListOf<Projectile>()
     val mines = mutableListOf<PlacedMine>()
     val particles = mutableListOf<Particle>()
@@ -81,6 +88,7 @@ class GameEngine {
     val shockwaves = mutableListOf<ShockwaveRing>()
     val floatingTexts = mutableListOf<FloatingText>()
     val droppedHammers = mutableListOf<DroppedHammer>()
+    var centerMinigun = MinigunPickup(PIT_CENTER_X, PIT_CENTER_Y, available = true)
 
     // Match config & state
     var playerId = "player"
@@ -95,9 +103,10 @@ class GameEngine {
     var pitBarrierOpen = false
     var stormCenterX = PIT_CENTER_X
     var stormCenterY = PIT_CENTER_Y
-    var stormRadius = 1400f
+    var stormRadius = 3100f
     var stormTickTimer = 0f
     var fireworkCooldown = 0f
+    private var supplyDropTimer = 28f
 
     // Player stats & cards
     val cards = mutableMapOf<SupportCardType, Int>()
@@ -166,8 +175,9 @@ class GameEngine {
         this.pitBarrierOpen = false
         this.stormCenterX = PIT_CENTER_X
         this.stormCenterY = PIT_CENTER_Y
-        this.stormRadius = 1400f
+        this.stormRadius = 3100f
         this.stormTickTimer = 0f
+        this.supplyDropTimer = 28f
         this.screenShake = 0f
         this.skyBeamFlash = 0f
         this.isFusing = false
@@ -190,6 +200,7 @@ class GameEngine {
         benches.clear()
         walls.clear()
         energyTowers.clear()
+        mapProps.clear()
         projectiles.clear()
         mines.clear()
         particles.clear()
@@ -198,6 +209,7 @@ class GameEngine {
         shockwaves.clear()
         floatingTexts.clear()
         droppedHammers.clear()
+        centerMinigun = MinigunPickup(PIT_CENTER_X, PIT_CENTER_Y, available = true)
 
         // Starting support cards (Legend Teacher starts with an extra card!)
         cards.clear()
@@ -209,9 +221,9 @@ class GameEngine {
         spawnHammers()
         spawnChestsAndBenches()
 
-        // Spawn player immediately inside the arena (NO sky drop!)
-        val playerSpawnX = 1120f
-        val playerSpawnY = 1520f
+        // Spawn player immediately inside the castle courtyard near glowing science chests!
+        val playerSpawnX = PIT_CENTER_X - 180f
+        val playerSpawnY = PIT_CENTER_Y + 230f
         val p = Combatant(
             id = playerId,
             name = playerName.ifBlank { "البطل" },
@@ -225,11 +237,11 @@ class GameEngine {
             maxShield = 120f,
             hasGoldenSkin = equipGoldenSkin,
             weapons = mutableListOf(
-                WeaponInstance(WeaponType.BURST_AR, WeaponRarity.UNCOMMON),
-                WeaponInstance(WeaponType.PUMP_SHOTGUN, WeaponRarity.COMMON),
-                WeaponInstance(WeaponType.TACTICAL_SMG, WeaponRarity.COMMON),
+                WeaponInstance(WeaponType.FAST_SMG, WeaponRarity.RARE),
+                WeaponInstance(WeaponType.ELECTRIC_AR, WeaponRarity.EPIC),
+                WeaponInstance(WeaponType.CLOSE_SHOTGUN, WeaponRarity.RARE),
+                WeaponInstance(WeaponType.PLASMA_CANNON, WeaponRarity.EPIC),
                 WeaponInstance(WeaponType.LAST_BREATH_PISTOL, WeaponRarity.RARE),
-                WeaponInstance(WeaponType.MINI_SHIELD, WeaponRarity.UNCOMMON),
             ),
             activeWeaponIndex = 0,
             backAccessory = playerBackAccessory,
@@ -241,31 +253,37 @@ class GameEngine {
         cameraX = p.x
         cameraY = p.y
 
-        // Spawn 9 smart AI bots spread across the connected zones
+        // Spawn 12 smart AI bots spread across ALL 7 biomes (Forest, Desert, Ruins, Castle, Stadium, Energy, Stronghold!)
         val botSpawns = listOf(
-            Pair(1060f, 1080f),
-            Pair(1520f, 1080f),
-            Pair(1540f, 1520f),
-            Pair(1050f, 2000f),
-            Pair(1560f, 2040f),
-            Pair(980f, 640f),
-            Pair(1620f, 640f),
-            Pair(640f, 1300f),
-            Pair(780f, 1650f),
+            Pair(PIT_CENTER_X - 240f, PIT_CENTER_Y - 220f),
+            Pair(PIT_CENTER_X + 240f, PIT_CENTER_Y - 220f),
+            Pair(PIT_CENTER_X + 260f, PIT_CENTER_Y + 230f),
+            Pair(1180f, 2400f), // Green Forest
+            Pair(920f, 3400f),  // Green Forest
+            Pair(1450f, 1250f), // Green Forest NW
+            Pair(4650f, 4550f), // Desert Dunes
+            Pair(3850f, 4950f), // Desert Dunes
+            Pair(4550f, 1250f), // Ancient Ruins
+            Pair(3650f, 920f),  // Ancient Ruins
+            Pair(2680f, 4050f), // Wave Stadium
+            Pair(3220f, 1680f), // Energy Stations
         )
         val heroes = HeroClass.entries
+        val extendedNames = botNames + listOf("ذئب الغابة", "صقر الرمال", "حارس الأطلال")
         botSpawns.forEachIndexed { idx, (bx, by) ->
             val botHero = heroes[idx % heroes.size]
-            val starterWeapon = when (idx % 4) {
-                0 -> WeaponType.DRUM_GUN
-                1 -> WeaponType.STRIKER_AR
-                2 -> WeaponType.PUMP_SHOTGUN
+            val starterWeapon = when (idx % 6) {
+                0 -> WeaponType.FAST_SMG
+                1 -> WeaponType.ELECTRIC_AR
+                2 -> WeaponType.CLOSE_SHOTGUN
+                3 -> WeaponType.LASER_BOW
+                4 -> WeaponType.DRUM_GUN
                 else -> WeaponType.LAST_BREATH_PISTOL
             }
             combatants.add(
                 Combatant(
                     id = "bot_$idx",
-                    name = botNames[idx],
+                    name = extendedNames[idx % extendedNames.size],
                     kind = EntityKind.BOT,
                     heroClass = botHero,
                     x = bx,
@@ -273,7 +291,7 @@ class GameEngine {
                     backAccessory = BackAccessory.entries[idx % BackAccessory.entries.size],
                     hp = 90f,
                     maxHp = 90f,
-                    shield = 20f,
+                    shield = 25f,
                     maxShield = 100f,
                     weapons = mutableListOf(
                         WeaponInstance(starterWeapon, WeaponRarity.COMMON),
@@ -308,46 +326,97 @@ class GameEngine {
     }
 
     private fun buildMap() {
-        // Blue Wave Castle (Center) — 4 dramatic corner walls with wide gates
-        val cLeft = 1010f; val cRight = 1590f
-        val cTop = 1010f; val cBottom = 1590f
+        val ox = CORE_MAP_OFFSET
+        val oy = CORE_MAP_OFFSET
+
+        // 1. Blue Wave Castle (Center) — 4 dramatic corner walls with wide gates
+        val cLeft = ox + 1010f; val cRight = ox + 1590f
+        val cTop = oy + 1010f; val cBottom = oy + 1590f
         val wThick = 34f
-        val gate = 140f
-        // North wall segments
+        val gate = 150f
         walls += WallRect(cLeft, cTop, PIT_CENTER_X - gate / 2f, cTop + wThick, KaosRoyalBlue, KaosIceWhite, isCastle = true)
         walls += WallRect(PIT_CENTER_X + gate / 2f, cTop, cRight, cTop + wThick, KaosRoyalBlue, KaosIceWhite, isCastle = true)
-        // South wall segments
         walls += WallRect(cLeft, cBottom - wThick, PIT_CENTER_X - gate / 2f, cBottom, KaosRoyalBlue, KaosIceWhite, isCastle = true)
         walls += WallRect(PIT_CENTER_X + gate / 2f, cBottom - wThick, cRight, cBottom, KaosRoyalBlue, KaosIceWhite, isCastle = true)
-        // West wall segments
         walls += WallRect(cLeft, cTop, cLeft + wThick, PIT_CENTER_Y - gate / 2f, KaosRoyalBlue, KaosIceWhite, isCastle = true)
         walls += WallRect(cLeft, PIT_CENTER_Y + gate / 2f, cLeft + wThick, cBottom, KaosRoyalBlue, KaosIceWhite, isCastle = true)
-        // East wall segments
         walls += WallRect(cRight - wThick, cTop, cRight, PIT_CENTER_Y - gate / 2f, KaosRoyalBlue, KaosIceWhite, isCastle = true)
         walls += WallRect(cRight - wThick, PIT_CENTER_Y + gate / 2f, cRight, cBottom, KaosRoyalBlue, KaosIceWhite, isCastle = true)
 
-        // Tiger Stronghold (East) — Yellow & Black fortress walls
-        val tLeft = 1860f; val tRight = 2320f
-        val tTop = 1060f; val tBottom = 1540f
-        walls += WallRect(tLeft, tTop, tLeft + 30f, 1220f, KaosTigerBlack, KaosTigerYellow, isTiger = true)
-        walls += WallRect(tLeft, 1380f, tLeft + 30f, tBottom, KaosTigerBlack, KaosTigerYellow, isTiger = true)
+        // 2. Tiger Stronghold (East Core) — Yellow & Black fortress walls
+        val tLeft = 3920f; val tRight = 4440f
+        val tTop = 2640f; val tBottom = 3160f
+        walls += WallRect(tLeft, tTop, tLeft + 30f, 2810f, KaosTigerBlack, KaosTigerYellow, isTiger = true)
+        walls += WallRect(tLeft, 2990f, tLeft + 30f, tBottom, KaosTigerBlack, KaosTigerYellow, isTiger = true)
         walls += WallRect(tLeft, tTop, tRight, tTop + 30f, KaosTigerBlack, KaosTigerYellow, isTiger = true)
         walls += WallRect(tLeft, tBottom - 30f, tRight, tBottom, KaosTigerBlack, KaosTigerYellow, isTiger = true)
         walls += WallRect(tRight - 30f, tTop, tRight, tBottom, KaosTigerBlack, KaosTigerYellow, isTiger = true)
 
-        // Wave Stadium (South) — Grandstand walls
-        walls += WallRect(980f, 1820f, 1180f, 1852f, KaosRoyalBlue, KaosIceWhite, isCastle = true)
-        walls += WallRect(1420f, 1820f, 1620f, 1852f, KaosRoyalBlue, KaosIceWhite, isCastle = true)
-        walls += WallRect(980f, 2200f, 1620f, 2236f, KaosRoyalBlue, KaosIceWhite, isCastle = true)
+        // 3. Wave Stadium (South Core)
+        walls += WallRect(2580f, 3860f, 2790f, 3894f, KaosRoyalBlue, KaosIceWhite, isCastle = true)
+        walls += WallRect(3010f, 3860f, 3220f, 3894f, KaosRoyalBlue, KaosIceWhite, isCastle = true)
+        walls += WallRect(2580f, 4290f, 3220f, 4326f, KaosRoyalBlue, KaosIceWhite, isCastle = true)
 
-        // Tactical cover crates/pillars in west courtyard
-        walls += WallRect(690f, 1140f, 750f, 1260f, Color(0xFF1D4ED8), KaosIceWhite)
-        walls += WallRect(690f, 1380f, 750f, 1500f, Color(0xFF1D4ED8), KaosIceWhite)
+        // 4. Blue Energy Stations (North Core) — 3 crackling towers that boost speed!
+        energyTowers += EnergyTower(2680f, 1720f, 42f)
+        energyTowers += EnergyTower(2900f, 1610f, 48f)
+        energyTowers += EnergyTower(3120f, 1720f, 42f)
 
-        // Blue Energy Stations (North) — 3 crackling towers that boost speed!
-        energyTowers += EnergyTower(1080f, 560f, 38f)
-        energyTowers += EnergyTower(1300f, 470f, 46f)
-        energyTowers += EnergyTower(1520f, 560f, 38f)
+        // 5. NEW BIOME — Green Forest (West)
+        val forestCol = Color(0xFF065F46)
+        val forestTrim = Color(0xFF34D399)
+        walls += WallRect(980f, 2400f, 1140f, 2445f, forestCol, forestTrim)
+        walls += WallRect(1320f, 3150f, 1370f, 3360f, forestCol, forestTrim)
+        walls += WallRect(740f, 1480f, 940f, 1525f, forestCol, forestTrim)
+        val forestTreeCoords = listOf(
+            Pair(560f, 920f), Pair(960f, 820f), Pair(1420f, 980f), Pair(680f, 1280f), Pair(1180f, 1340f),
+            Pair(1560f, 1520f), Pair(620f, 1880f), Pair(980f, 2020f), Pair(1460f, 2120f), Pair(540f, 2520f),
+            Pair(880f, 2760f), Pair(1260f, 2680f), Pair(1660f, 2780f), Pair(620f, 3160f), Pair(1040f, 3440f),
+            Pair(1520f, 3620f), Pair(720f, 3960f), Pair(1180f, 4240f), Pair(1620f, 4120f), Pair(820f, 4660f),
+            Pair(1320f, 4920f), Pair(1780f, 4560f), Pair(460f, 4280f), Pair(1840f, 1180f),
+        )
+        forestTreeCoords.forEachIndexed { idx, (tx, ty) ->
+            mapProps += MapProp(tx, ty, 58f + (idx % 3) * 14f, MapPropKind.FOREST_TREE, idx)
+        }
+
+        // 6. NEW BIOME — Desert Dunes (South & Southeast)
+        val desertCol = Color(0xFFB45309)
+        val desertTrim = Color(0xFFFCD34D)
+        walls += WallRect(3980f, 4340f, 4280f, 4385f, desertCol, desertTrim)
+        walls += WallRect(4580f, 4340f, 4630f, 4620f, desertCol, desertTrim)
+        walls += WallRect(3480f, 4940f, 3780f, 4985f, desertCol, desertTrim)
+        val desertProps = listOf(
+            MapProp(4250f, 4660f, 96f, MapPropKind.OASIS_POOL, 0),
+            MapProp(3120f, 5140f, 84f, MapPropKind.OASIS_POOL, 1),
+            MapProp(3680f, 4480f, 76f, MapPropKind.DESERT_DUNE, 0),
+            MapProp(4180f, 5120f, 88f, MapPropKind.DESERT_DUNE, 1),
+            MapProp(4920f, 4880f, 92f, MapPropKind.DESERT_DUNE, 2),
+            MapProp(5120f, 4260f, 82f, MapPropKind.DESERT_DUNE, 0),
+            MapProp(4880f, 3780f, 74f, MapPropKind.DESERT_DUNE, 1),
+            MapProp(2680f, 4980f, 86f, MapPropKind.DESERT_DUNE, 2),
+            MapProp(2280f, 5220f, 90f, MapPropKind.DESERT_DUNE, 0),
+            MapProp(3380f, 5360f, 78f, MapPropKind.DESERT_DUNE, 1),
+            MapProp(4620f, 5280f, 88f, MapPropKind.DESERT_DUNE, 2),
+            MapProp(5240f, 5040f, 84f, MapPropKind.DESERT_DUNE, 0),
+        )
+        mapProps += desertProps
+
+        // 7. NEW BIOME — Ancient Ruins (Northeast & Far North)
+        val ruinCol = Color(0xFF1E3A5F)
+        val ruinTrim = Color(0xFF38BDF8)
+        walls += WallRect(3980f, 1020f, 4260f, 1068f, ruinCol, ruinTrim)
+        walls += WallRect(4520f, 1020f, 4568f, 1320f, ruinCol, ruinTrim)
+        walls += WallRect(4080f, 1480f, 4340f, 1528f, ruinCol, ruinTrim)
+        walls += WallRect(2680f, 680f, 3120f, 728f, ruinCol, ruinTrim)
+        val ruinPillars = listOf(
+            Pair(3740f, 760f), Pair(4120f, 780f), Pair(4620f, 840f), Pair(5060f, 960f),
+            Pair(3920f, 1280f), Pair(4780f, 1480f), Pair(5180f, 1620f), Pair(4420f, 1960f),
+            Pair(4980f, 2140f), Pair(2460f, 520f), Pair(3340f, 520f), Pair(2900f, 980f),
+            Pair(3580f, 1340f), Pair(5120f, 2680f), Pair(5220f, 3260f),
+        )
+        ruinPillars.forEachIndexed { idx, (rx, ry) ->
+            mapProps += MapProp(rx, ry, 42f + (idx % 2) * 12f, MapPropKind.RUIN_PILLAR, idx)
+        }
     }
 
     private fun spawnHammers() {
@@ -357,39 +426,68 @@ class GameEngine {
 
     private fun spawnChestsAndBenches() {
         val chestCoords = listOf(
-            Triple(1160f, 1160f, MapZone.BLUE_WAVE_CASTLE),
-            Triple(1440f, 1160f, MapZone.BLUE_WAVE_CASTLE),
-            Triple(1160f, 1440f, MapZone.BLUE_WAVE_CASTLE),
-            Triple(1440f, 1440f, MapZone.BLUE_WAVE_CASTLE),
-            Triple(1130f, 1980f, MapZone.WAVE_STADIUM),
-            Triple(1470f, 2060f, MapZone.WAVE_STADIUM),
-            Triple(1300f, 2110f, MapZone.WAVE_STADIUM),
-            Triple(1010f, 680f, MapZone.BLUE_ENERGY_STATIONS),
-            Triple(1300f, 610f, MapZone.BLUE_ENERGY_STATIONS),
-            Triple(1590f, 680f, MapZone.BLUE_ENERGY_STATIONS),
-            Triple(1960f, 1160f, MapZone.TIGER_STRONGHOLD),
-            Triple(1960f, 1440f, MapZone.TIGER_STRONGHOLD),
-            Triple(2200f, 1300f, MapZone.TIGER_STRONGHOLD),
-            Triple(820f, 1300f, MapZone.BLUE_WAVE_CASTLE),
-            Triple(560f, 1080f, MapZone.BLUE_ENERGY_STATIONS),
-            Triple(580f, 1600f, MapZone.WAVE_STADIUM),
+            // 2 right near player spawn for instant interactive discovery!
+            Triple(PIT_CENTER_X - 80f, PIT_CENTER_Y + 320f, MapZone.BLUE_WAVE_CASTLE),
+            Triple(PIT_CENTER_X - 280f, PIT_CENTER_Y + 110f, MapZone.BLUE_WAVE_CASTLE),
+            // Castle core
+            Triple(PIT_CENTER_X + 140f, PIT_CENTER_Y - 140f, MapZone.BLUE_WAVE_CASTLE),
+            Triple(PIT_CENTER_X + 140f, PIT_CENTER_Y + 140f, MapZone.BLUE_WAVE_CASTLE),
+            Triple(PIT_CENTER_X - 140f, PIT_CENTER_Y - 140f, MapZone.BLUE_WAVE_CASTLE),
+            // Wave Stadium
+            Triple(2730f, 4040f, MapZone.WAVE_STADIUM),
+            Triple(3070f, 4120f, MapZone.WAVE_STADIUM),
+            Triple(2900f, 4190f, MapZone.WAVE_STADIUM),
+            // Energy Stations
+            Triple(2610f, 1840f, MapZone.BLUE_ENERGY_STATIONS),
+            Triple(2900f, 1770f, MapZone.BLUE_ENERGY_STATIONS),
+            Triple(3190f, 1840f, MapZone.BLUE_ENERGY_STATIONS),
+            // Tiger Stronghold
+            Triple(4040f, 2760f, MapZone.TIGER_STRONGHOLD),
+            Triple(4040f, 3040f, MapZone.TIGER_STRONGHOLD),
+            Triple(4290f, 2900f, MapZone.TIGER_STRONGHOLD),
+            // Green Forest (West)
+            Triple(1120f, 2540f, MapZone.GREEN_FOREST),
+            Triple(860f, 1640f, MapZone.GREEN_FOREST),
+            Triple(1380f, 3420f, MapZone.GREEN_FOREST),
+            Triple(980f, 4080f, MapZone.GREEN_FOREST),
+            Triple(1320f, 1140f, MapZone.GREEN_FOREST),
+            Triple(680f, 2920f, MapZone.GREEN_FOREST),
+            // Desert Dunes (South & SE)
+            Triple(4120f, 4560f, MapZone.DESERT_DUNES),
+            Triple(3620f, 4820f, MapZone.DESERT_DUNES),
+            Triple(4740f, 4720f, MapZone.DESERT_DUNES),
+            Triple(2560f, 5080f, MapZone.DESERT_DUNES),
+            Triple(4360f, 5140f, MapZone.DESERT_DUNES),
+            // Ancient Ruins (NE & Far North)
+            Triple(4160f, 1220f, MapZone.ANCIENT_RUINS),
+            Triple(4660f, 1180f, MapZone.ANCIENT_RUINS),
+            Triple(2900f, 840f, MapZone.ANCIENT_RUINS),
+            Triple(3720f, 1080f, MapZone.ANCIENT_RUINS),
+            Triple(4960f, 1920f, MapZone.ANCIENT_RUINS),
         )
         chestCoords.forEachIndexed { i, (cx, cy, zone) ->
             chests += LootChest("chest_$i", cx, cy, zone, glowPhase = i * 0.7f)
         }
 
-        // Upgrade Benches (solve 2 correct questions to upgrade rarity!)
-        benches += UpgradeBench("bench_castle", 1090f, 1300f, MapZone.BLUE_WAVE_CASTLE)
-        benches += UpgradeBench("bench_stadium", 1300f, 1920f, MapZone.WAVE_STADIUM)
-        benches += UpgradeBench("bench_energy", 1300f, 740f, MapZone.BLUE_ENERGY_STATIONS)
-        benches += UpgradeBench("bench_tiger", 1740f, 1300f, MapZone.TIGER_STRONGHOLD)
+        // Upgrade Benches across the map
+        benches += UpgradeBench("bench_castle", PIT_CENTER_X - 210f, PIT_CENTER_Y, MapZone.BLUE_WAVE_CASTLE)
+        benches += UpgradeBench("bench_stadium", 2900f, 3980f, MapZone.WAVE_STADIUM)
+        benches += UpgradeBench("bench_energy", 2900f, 1900f, MapZone.BLUE_ENERGY_STATIONS)
+        benches += UpgradeBench("bench_tiger", 3800f, 2900f, MapZone.TIGER_STRONGHOLD)
+        benches += UpgradeBench("bench_forest", 1220f, 2900f, MapZone.GREEN_FOREST)
+        benches += UpgradeBench("bench_desert", 4340f, 4800f, MapZone.DESERT_DUNES)
+        benches += UpgradeBench("bench_ruins", 4340f, 1340f, MapZone.ANCIENT_RUINS)
     }
 
     fun getZoneAt(x: Float, y: Float): MapZone {
         return when {
-            x > 1760f && y in 920f..1680f -> MapZone.TIGER_STRONGHOLD
-            y > 1700f -> MapZone.WAVE_STADIUM
-            y < 860f -> MapZone.BLUE_ENERGY_STATIONS
+            x > 3780f && y in 2480f..3320f -> MapZone.TIGER_STRONGHOLD
+            x in 2360f..3440f && y in 2360f..3440f -> MapZone.BLUE_WAVE_CASTLE
+            x in 2380f..3420f && y in 3640f..4480f -> MapZone.WAVE_STADIUM
+            x in 2360f..3440f && y in 1340f..2140f -> MapZone.BLUE_ENERGY_STATIONS
+            x < 2080f -> MapZone.GREEN_FOREST
+            y > 4160f -> MapZone.DESERT_DUNES
+            y < 2160f || x > 4500f -> MapZone.ANCIENT_RUINS
             else -> MapZone.BLUE_WAVE_CASTLE
         }
     }
@@ -419,9 +517,29 @@ class GameEngine {
         }
         if (fireworkCooldown > 0f) fireworkCooldown -= dt
 
-        // Shrink the blue lightning storm gradually
-        if (stormRadius > 320f) {
-            stormRadius = max(320f, stormRadius - dt * 8.5f)
+        // Shrink the blue lightning storm gradually across the 5x world
+        if (stormRadius > 420f) {
+            stormRadius = max(420f, stormRadius - dt * 11f)
+        }
+
+        // Periodic random Science Loot Chest Supply Drops across the biomes!
+        supplyDropTimer -= dt
+        if (supplyDropTimer <= 0f) {
+            supplyDropTimer = 32f
+            val angle = Random.nextFloat() * (2f * PI.toFloat())
+            val dist = Random.nextFloat() * (stormRadius * 0.65f)
+            val dx = (stormCenterX + cos(angle) * dist).coerceIn(320f, WORLD_SIZE - 320f)
+            val dy = (stormCenterY + sin(angle) * dist).coerceIn(320f, WORLD_SIZE - 320f)
+            val dropZone = getZoneAt(dx, dy)
+            chests += LootChest(
+                id = "supply_${nextId++}",
+                x = dx,
+                y = dy,
+                zone = dropZone,
+                isSupplyDrop = true,
+            )
+            spawnLightningRing(dx, dy, 160f, KaosElectricCyan)
+            showBanner("هبط صندوق علوم نادر في ${dropZone.labelAr}!", KaosGoldBright)
         }
 
         // Update active quiz timer (slow-motion pressure feels thrilling)
@@ -472,6 +590,8 @@ class GameEngine {
             if (entity.hitFlashTimer > 0f) entity.hitFlashTimer -= dt
             if (entity.swingAnimTimer > 0f) entity.swingAnimTimer -= dt
             if (entity.jumpCooldown > 0f) entity.jumpCooldown = max(0f, entity.jumpCooldown - dt)
+            if (entity.dashCooldown > 0f) entity.dashCooldown = max(0f, entity.dashCooldown - dt)
+            if (entity.dashTimer > 0f) entity.dashTimer = max(0f, entity.dashTimer - dt)
             if (entity.xrayTimer > 0f) entity.xrayTimer = max(0f, entity.xrayTimer - dt)
             if (entity.doubleFireTimer > 0f) entity.doubleFireTimer = max(0f, entity.doubleFireTimer - dt)
             if (entity.kind == EntityKind.PLAYER) {
@@ -534,6 +654,13 @@ class GameEngine {
             for (tower in energyTowers) {
                 if (hypot(entity.x - tower.x, entity.y - tower.y) < 130f) {
                     entity.speedBoostTimer = max(entity.speedBoostTimer, 2.2f)
+                }
+            }
+
+            // Auto-pickup legendary center Minigun if player runs right over the pedestal!
+            if (entity.kind == EntityKind.PLAYER && centerMinigun.available) {
+                if (hypot(entity.x - centerMinigun.x, entity.y - centerMinigun.y) < entity.radius + 42f) {
+                    grantCenterMinigun(entity)
                 }
             }
 
@@ -687,10 +814,27 @@ class GameEngine {
             }
         }
 
+        if (p.dashTimer > 0f) {
+            val dashSpeed = 920f
+            p.vx = p.dashDirX * dashSpeed
+            p.vy = p.dashDirY * dashSpeed
+            if (Random.nextFloat() < 0.85f) {
+                spawnParticle(
+                    p.x + (Random.nextFloat() - 0.5f) * 18f,
+                    p.y + (Random.nextFloat() - 0.5f) * 18f,
+                    -p.dashDirX * 140f,
+                    -p.dashDirY * 140f,
+                    0.26f,
+                    7.5f,
+                    if (Random.nextBoolean()) KaosElectricCyan else KaosGoldBright,
+                )
+            }
+        }
+
         moveWithCollisions(p, dt)
 
         // Emit subtle footstep dust / jetpack sparks while moving so motion always feels ultra-fluid!
-        if (dustEmitTimer <= 0f && hypot(p.vx, p.vy) > 40f && p.jumpTimer <= 0f) {
+        if (dustEmitTimer <= 0f && hypot(p.vx, p.vy) > 40f && p.jumpTimer <= 0f && p.dashTimer <= 0f) {
             dustEmitTimer = 0.09f
             val trailColor = if (p.backAccessory == BackAccessory.JET_THRUSTERS) KaosElectricCyan else Color(0xFFE2E8F0)
             spawnParticle(
@@ -968,21 +1112,6 @@ class GameEngine {
         val isGold = shooter.hasGoldenSkin || weapon.rarity == WeaponRarity.LEGENDARY
         val bulletColor = if (isGold) KaosGoldBright else weapon.rarity.color
 
-        if (type.isMelee) {
-            shooter.swingAnimTimer = 0.25f
-            combatants.forEach { target ->
-                if (target.alive && target.id != shooter.id && target.stealthTimer <= 0f) {
-                    val d = hypot(target.x - shooter.x, target.y - shooter.y)
-                    if (d <= type.range + target.radius) {
-                        applyDamage(target, weapon.effectiveDamage, shooter, bulletColor)
-                    }
-                }
-            }
-            spawnBurst(shooter.x + cos(shooter.angle) * 48f, shooter.y + sin(shooter.angle) * 48f, 10, bulletColor, 180f)
-            triggerStadiumFireworksIfNear(shooter.x, shooter.y)
-            return
-        }
-
         if (type.isMine) {
             mines += PlacedMine(
                 id = nextId++,
@@ -1000,9 +1129,16 @@ class GameEngine {
         val isClutchPistol = type == WeaponType.LAST_BREATH_PISTOL
         val isClutchLowHp = isClutchPistol && (shooter.hp <= shooter.maxHp * 0.45f || alivePlayersCount() <= 3)
         val clutchMult = if (isClutchLowHp) 1.35f else 1f
-        val doubleDmgMult = if (doubleFire) 1.85f else 1f
-        val shotsToEmit = if (doubleFire && !type.isExplosive && !type.isMelee) 2 else 1
+        val doubleDmgMult = if (doubleFire) 2.0f else 1f
+        val shotsToEmit = if (doubleFire && !type.isExplosive) 2 else 1
         val finalDamage = weapon.effectiveDamage * clutchMult * doubleDmgMult
+
+        val isLaserBow = type == WeaponType.LASER_BOW
+        val isPlasma = type == WeaponType.PLASMA_CANNON
+        val isElectric = type == WeaponType.ELECTRIC_AR
+        val isMinigun = type == WeaponType.LEGENDARY_MINIGUN
+        val isShotgun = type == WeaponType.CLOSE_SHOTGUN || type == WeaponType.PUMP_SHOTGUN || type == WeaponType.TACTICAL_SHOTGUN
+        val isSmg = type == WeaponType.FAST_SMG || type == WeaponType.TACTICAL_SMG || type == WeaponType.MYTHIC_SMG || type == WeaponType.DRUM_GUN
 
         for (sIdx in 0 until shotsToEmit) {
             val sideOffset = if (shotsToEmit == 2) (sIdx - 0.5f) * 14f else 0f
@@ -1012,6 +1148,17 @@ class GameEngine {
                 val spreadRad = ((Random.nextFloat() - 0.5f) * type.spreadDeg * crouchSpreadMult) * (PI / 180.0).toFloat()
                 val a = shooter.angle + spreadRad
                 val life = type.range / type.projectileSpeed
+                val projColor = when {
+                    isPlasma -> Color(0xFFC084FC)
+                    isLaserBow -> KaosElectricCyan
+                    isElectric -> Color(0xFF38BDF8)
+                    isMinigun -> KaosGoldBright
+                    isShotgun -> Color(0xFFF97316)
+                    isSmg -> Color(0xFF22D3EE)
+                    doubleFire -> KaosGoldBright
+                    isClutchPistol -> Color(0xFFFFB703)
+                    else -> bulletColor
+                }
                 projectiles += Projectile(
                     id = nextId++,
                     ownerId = shooter.id,
@@ -1021,16 +1168,59 @@ class GameEngine {
                     vy = sin(a) * type.projectileSpeed,
                     damage = finalDamage,
                     life = life,
-                    color = if (doubleFire) KaosGoldBright else if (isClutchPistol) Color(0xFFFFB703) else bulletColor,
-                    radius = if (type.isExplosive) 8f else if (type == WeaponType.SILENT_SNIPER || isClutchPistol) 6f else 4.5f,
+                    color = projColor,
+                    radius = when {
+                        isPlasma -> 12f
+                        type.isExplosive -> 8f
+                        isMinigun -> 6.8f
+                        isLaserBow || isElectric || type == WeaponType.SILENT_SNIPER || isClutchPistol -> 6.2f
+                        isShotgun -> 5.2f
+                        else -> 4.6f
+                    },
                     isExplosive = type.isExplosive,
-                    isGolden = isGold || doubleFire || isClutchPistol,
+                    isGolden = isGold || doubleFire || isClutchPistol || isMinigun,
+                    isPlasma = isPlasma,
+                    isLaserArrow = isLaserBow,
+                    isElectricBullet = isElectric,
+                    isMinigunBullet = isMinigun,
+                    isShotgunPellet = isShotgun,
+                    isSmgBullet = isSmg,
                 )
             }
         }
-        // Muzzle flash
-        spawnBurst(shooter.x + cos(shooter.angle) * 28f, shooter.y + sin(shooter.angle) * 28f, if (doubleFire) 8 else 4, if (doubleFire) KaosGoldBright else bulletColor, 130f)
-        if (shooter.kind == EntityKind.PLAYER) screenShake = max(screenShake, if (type.isExplosive) 5f else if (doubleFire) 3.2f else 2f)
+        // Distinctive muzzle flash & Electric AR barrel spark
+        val muzzleX = shooter.x + cos(shooter.angle) * 32f
+        val muzzleY = shooter.y + sin(shooter.angle) * 32f
+        val flashCol = when {
+            isElectric -> KaosElectricCyan
+            isMinigun -> KaosGoldBright
+            isShotgun -> Color(0xFFF97316)
+            doubleFire -> KaosGoldBright
+            else -> bulletColor
+        }
+        spawnBurst(muzzleX, muzzleY, if (isShotgun || isMinigun || doubleFire) 9 else 4, flashCol, if (isShotgun) 180f else 135f)
+        if (isElectric && Random.nextFloat() < 0.45f) {
+            spawnLightningBolt(
+                muzzleX,
+                muzzleY,
+                muzzleX + cos(shooter.angle) * 65f,
+                muzzleY + sin(shooter.angle) * 65f,
+                KaosElectricCyan,
+                3.0f,
+            )
+        }
+        if (shooter.kind == EntityKind.PLAYER) {
+            screenShake = max(
+                screenShake,
+                when {
+                    type.isExplosive -> 5f
+                    isShotgun -> 4.6f
+                    isMinigun -> 3.0f
+                    doubleFire -> 3.2f
+                    else -> 1.8f
+                },
+            )
+        }
         triggerStadiumFireworksIfNear(shooter.x, shooter.y)
     }
 
@@ -1062,10 +1252,19 @@ class GameEngine {
                     if (target.stealthTimer > 0f) continue
                     val effectiveRadius = if (target.isCrouching) target.radius * 0.78f else target.radius
                     if (hypot(target.x - proj.x, target.y - proj.y) <= effectiveRadius + proj.radius) {
+                        // Bullet-dodge invulnerability during fast Dash!
+                        if (target.dashTimer > 0f) {
+                            spawnBurst(proj.x, proj.y, 6, KaosElectricCyan, 140f)
+                            floatingTexts += FloatingText(target.x, target.y - 36f, "تفادي!", KaosElectricCyan, 0.55f, scale = 0.95f)
+                            continue
+                        }
                         if (proj.isExplosive) {
                             detonateExplosion(proj.x, proj.y, 115f, proj.damage, owner, proj.color)
                         } else {
                             applyDamage(target, proj.damage, owner, proj.color)
+                            if (proj.isElectricBullet) {
+                                spawnLightningBolt(proj.x, proj.y, target.x, target.y, KaosElectricCyan, 3.2f)
+                            }
                             if (owner?.kind == EntityKind.PLAYER) {
                                 owner.focusEnergy = min(100f, owner.focusEnergy + 12f)
                                 if (owner.activeWeapon.type == WeaponType.LAST_BREATH_PISTOL && proj.damage >= 42f) {
@@ -1113,10 +1312,11 @@ class GameEngine {
     }
 
     private fun detonateExplosion(x: Float, y: Float, radius: Float, damage: Float, owner: Combatant?, color: Color) {
-        spawnBurst(x, y, 22, color, 260f)
-        spawnBurst(x, y, 10, KaosGoldBright, 160f)
-        if (player != null && hypot(player!!.x - x, player!!.y - y) < 600f) {
-            screenShake = max(screenShake, 8f)
+        shockwaves += ShockwaveRing(x, y, 18f, radius * 1.3f, 0.48f, 0.48f, color)
+        spawnBurst(x, y, 26, color, 280f)
+        spawnBurst(x, y, 12, KaosGoldBright, 180f)
+        if (player != null && hypot(player!!.x - x, player!!.y - y) < 850f) {
+            screenShake = max(screenShake, 10f)
         }
         combatants.forEach { target ->
             if (target.alive && target.id != owner?.id) {
@@ -1189,13 +1389,28 @@ class GameEngine {
 
     fun tryOpenNearestChest() {
         val p = player ?: return
-        val chest = chests.firstOrNull { !it.opened && hypot(it.x - p.x, it.y - p.y) < 95f } ?: return
-        openChest(chest, p)
+        if (activeQuiz != null) return
+        val chest = chests.firstOrNull { !it.opened && hypot(it.x - p.x, it.y - p.y) < 105f } ?: return
+        // Player answers a Science question to unlock rare weapons & shields!
+        val q = QuestionBank.pickQuestion(Subject.SCIENCE, semester, usedQuestionIds)
+        usedQuestionIds += q.id
+        val time = 12f + p.heroClass.bonusQuizSeconds
+        activeQuiz = ActiveQuiz(
+            purpose = QuizPurpose.CHEST_SCIENCE,
+            question = q,
+            timeTotal = time,
+            timeRemaining = time,
+            correctCount = 0,
+            requiredCount = 1,
+            activeChestId = chest.id,
+            doubleRewardActive = p.doubleRewardCharges > 0,
+        )
     }
 
-    private fun openChest(chest: LootChest, opener: Combatant) {
+    private fun openChest(chest: LootChest, opener: Combatant, guaranteedRare: Boolean = false) {
         chest.opened = true
-        spawnBurst(chest.x, chest.y, 22, KaosGoldBright, 220f)
+        spawnBurst(chest.x, chest.y, 26, KaosGoldBright, 240f)
+        shockwaves += ShockwaveRing(chest.x, chest.y, 16f, 125f, 0.42f, 0.42f, if (chest.isSupplyDrop) KaosElectricCyan else KaosGoldBright)
 
         val doubled = opener.kind == EntityKind.PLAYER && opener.doubleRewardCharges > 0
         if (doubled) {
@@ -1203,16 +1418,31 @@ class GameEngine {
             showBanner("تضاعفت مكافأة الصندوق! (×2)", KaosGold)
         }
 
-        // Roll weapon or consumable drop
-        val pool = if (opener.kind == EntityKind.PLAYER) {
-            WeaponType.entries
-        } else {
-            WeaponType.entries.filter { !it.isConsumable }
+        // Roll weapon or shield drop (Science chests favor legendary weapons & strong shields!)
+        val rareLootPool = listOf(
+            WeaponType.LEGENDARY_MINIGUN,
+            WeaponType.ELECTRIC_AR,
+            WeaponType.FAST_SMG,
+            WeaponType.CLOSE_SHOTGUN,
+            WeaponType.LASER_BOW,
+            WeaponType.PLASMA_CANNON,
+            WeaponType.MYTHIC_SMG,
+            WeaponType.INFINITY_SHIELD,
+            WeaponType.BIG_SHIELD,
+            WeaponType.SILENT_SNIPER,
+            WeaponType.MEDKIT,
+        )
+        val pool = when {
+            opener.kind == EntityKind.PLAYER && (guaranteedRare || chest.isSupplyDrop) -> rareLootPool
+            opener.kind == EntityKind.PLAYER -> WeaponType.entries
+            else -> WeaponType.entries.filter { !it.isConsumable }
         }
         val newType = pool[Random.nextInt(pool.size)]
         val roll = Random.nextFloat()
         val rarity = when {
             newType == WeaponType.INFINITY_SHIELD || newType == WeaponType.MYTHIC_SMG -> WeaponRarity.LEGENDARY
+            (guaranteedRare || chest.isSupplyDrop) && roll < 0.40f -> WeaponRarity.LEGENDARY
+            guaranteedRare || chest.isSupplyDrop -> WeaponRarity.EPIC
             doubled && roll < 0.45f -> WeaponRarity.LEGENDARY
             roll < 0.08f -> WeaponRarity.LEGENDARY
             roll < 0.24f -> WeaponRarity.EPIC
@@ -1467,6 +1697,21 @@ class GameEngine {
                     activeQuiz = null
                 }
             }
+
+            QuizPurpose.CHEST_SCIENCE -> {
+                activeQuiz = null
+                val chest = chests.firstOrNull { it.id == quiz.activeChestId && !it.opened }
+                if (isCorrect && chest != null) {
+                    openChest(chest, p, guaranteedRare = true)
+                    p.shield = min(p.maxShield, p.shield + 35f)
+                    flashFeedback("إجابة علمية صحيحة! حصلت على غنيمة نادرة ودرع!")
+                } else if (isClose && chest != null) {
+                    openChest(chest, p, guaranteedRare = false)
+                    flashFeedback("إجابة قريبة! فُتح الصندوق!")
+                } else {
+                    flashFeedback("إجابة خاطئة! أعد المحاولة لفتح الصندوق")
+                }
+            }
         }
     }
 
@@ -1544,6 +1789,62 @@ class GameEngine {
         p.jumpTimer = p.jumpDuration
         p.jumpHeight = 0.01f
         spawnBurst(p.x, p.y + 18f, 8, KaosIceWhite, 120f)
+    }
+
+    fun triggerPlayerDash() {
+        val p = player ?: return
+        if (!p.alive || p.freezeTimer > 0f || activeQuiz != null) return
+        if (p.dashCooldown > 0f || p.dashTimer > 0f) return
+        val mag = hypot(moveInputX, moveInputY)
+        if (cameraMode == CameraMode.FIRST_PERSON && mag > 0.08f) {
+            val fwdX = cos(p.angle)
+            val fwdY = sin(p.angle)
+            val rightX = -fwdY
+            val rightY = fwdX
+            val f = -moveInputY / max(1f, mag)
+            val r = moveInputX / max(1f, mag)
+            val dx = fwdX * f + rightX * r
+            val dy = fwdY * f + rightY * r
+            val dm = max(0.01f, hypot(dx, dy))
+            p.dashDirX = dx / dm
+            p.dashDirY = dy / dm
+        } else if (mag > 0.08f) {
+            p.dashDirX = moveInputX / max(1f, mag)
+            p.dashDirY = moveInputY / max(1f, mag)
+        } else {
+            p.dashDirX = cos(p.angle)
+            p.dashDirY = sin(p.angle)
+        }
+        p.isCrouching = false
+        p.dashTimer = 0.22f
+        p.dashCooldown = 2.4f
+        shockwaves += ShockwaveRing(p.x, p.y, 12f, 92f, 0.26f, 0.26f, KaosElectricCyan)
+        spawnBurst(p.x, p.y, 14, KaosElectricCyan, 220f)
+        floatingTexts += FloatingText(p.x, p.y - 34f, "اندفاع!", KaosElectricCyan, 0.65f)
+    }
+
+    fun tryPickupCenterMinigun() {
+        val p = player ?: return
+        if (!centerMinigun.available) return
+        if (hypot(p.x - centerMinigun.x, p.y - centerMinigun.y) < 130f) {
+            grantCenterMinigun(p)
+        }
+    }
+
+    private fun grantCenterMinigun(p: Combatant) {
+        centerMinigun.available = false
+        val minigun = WeaponInstance(WeaponType.LEGENDARY_MINIGUN, WeaponRarity.LEGENDARY)
+        if (p.weapons.size < MAX_WEAPON_SLOTS) {
+            p.weapons.add(minigun)
+            p.activeWeaponIndex = p.weapons.lastIndex
+        } else {
+            p.weapons[p.activeWeaponIndex] = minigun
+        }
+        shockwaves += ShockwaveRing(centerMinigun.x, centerMinigun.y, 20f, 180f, 0.55f, 0.55f, KaosGoldBright)
+        spawnLightningRing(centerMinigun.x, centerMinigun.y, 140f, KaosGoldBright)
+        spawnBurst(centerMinigun.x, centerMinigun.y, 30, KaosGoldBright, 260f)
+        showBanner("${p.name} التقط الميني جن الأسطوري من وسط الماب!", KaosGoldBright)
+        screenShake = max(screenShake, 8f)
     }
 
     fun togglePlayerCrouch() {
@@ -1849,6 +2150,7 @@ class GameEngine {
         val nearHammer = p != null && droppedHammers.any { it.available && hypot(it.x - p.x, it.y - p.y) < 110f }
         val distToStorm = p?.let { hypot(it.x - stormCenterX, it.y - stormCenterY) } ?: 0f
 
+        val nearMinigun = p != null && centerMinigun.available && hypot(p.x - centerMinigun.x, p.y - centerMinigun.y) < 130f
         return GameHudState(
             aliveCount = alivePlayersCount(),
             kills = p?.kills ?: 0,
@@ -1879,6 +2181,9 @@ class GameEngine {
             isJumping = (p?.jumpTimer ?: 0f) > 0f,
             jumpCooldownFraction = ((p?.jumpCooldown ?: 0f) / 0.35f).coerceIn(0f, 1f),
             isCrouching = p?.isCrouching ?: false,
+            isDashing = (p?.dashTimer ?: 0f) > 0f,
+            dashCooldownFraction = ((p?.dashCooldown ?: 0f) / 2.4f).coerceIn(0f, 1f),
+            canPickupMinigun = nearMinigun,
             focusEnergy = p?.focusEnergy ?: 0f,
             isChargingFocus = p?.isChargingFocus ?: false,
             xrayActive = (p?.xrayTimer ?: 0f) > 0f,
@@ -1887,9 +2192,10 @@ class GameEngine {
             doubleFireRemaining = p?.doubleFireTimer ?: 0f,
             clutchModeActive = p != null && p.activeWeapon.type == WeaponType.LAST_BREATH_PISTOL && (p.hp <= p.maxHp * 0.45f || alivePlayersCount() <= 3),
             activeReticleMode = when {
-                p?.hasMythicHammer == true -> ReticleMode.HAMMER
+                p?.activeWeapon?.type == WeaponType.LEGENDARY_MINIGUN -> ReticleMode.MINIGUN
+                p?.activeWeapon?.type == WeaponType.ELECTRIC_AR -> ReticleMode.ELECTRIC_AR
                 p?.activeWeapon?.type == WeaponType.BURST_AR || p?.activeWeapon?.type == WeaponType.SILENT_SNIPER -> ReticleMode.SCOPE
-                p?.activeWeapon?.type == WeaponType.PUMP_SHOTGUN || p?.activeWeapon?.type == WeaponType.TACTICAL_SHOTGUN -> ReticleMode.SHOTGUN
+                p?.activeWeapon?.type == WeaponType.CLOSE_SHOTGUN || p?.activeWeapon?.type == WeaponType.PUMP_SHOTGUN || p?.activeWeapon?.type == WeaponType.TACTICAL_SHOTGUN -> ReticleMode.SHOTGUN
                 p?.activeWeapon?.type == WeaponType.LAST_BREATH_PISTOL -> ReticleMode.CLUTCH_PISTOL
                 else -> ReticleMode.SMG
             },

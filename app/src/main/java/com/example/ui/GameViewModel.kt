@@ -357,6 +357,8 @@ class GameViewModel(
     fun cycleWeapon() = engine.cycleWeapon()
     fun selectWeaponSlot(index: Int) = engine.selectWeaponSlot(index)
     fun jump() = engine.triggerPlayerJump()
+    fun dash() = engine.triggerPlayerDash()
+    fun pickupCenterMinigun() = engine.tryPickupCenterMinigun()
     fun toggleCrouch() = engine.togglePlayerCrouch()
     fun toggleCameraMode() = engine.toggleCameraMode()
     fun applyLookDelta(deltaRadians: Float) = engine.applyLookDelta(deltaRadians)

@@ -136,7 +136,6 @@ enum class WeaponType(
     val spreadDeg: Float,
     val pellets: Int,
     val maxAmmo: Int, // -1 = infinite; for consumables = charges
-    val isMelee: Boolean = false,
     val isExplosive: Boolean = false,
     val isMine: Boolean = false,
     val isConsumable: Boolean = false,
@@ -146,8 +145,12 @@ enum class WeaponType(
     val grantsEnergyShieldSec: Float = 0f,
     val shortLabelAr: String = labelAr.split(" ").first(),
 ) {
+    FAST_SMG("رشاش سريع (SMG)", 13f, 13.5f, 560f, 1180f, 6.2f, 1, 42, shortLabelAr = "رشاش"),
+    ELECTRIC_AR("بندقية هجومية كهربائية", 21f, 7.6f, 820f, 1380f, 2.4f, 1, 32, shortLabelAr = "كهربائية"),
+    CLOSE_SHOTGUN("شوتقن للمسافات القريبة", 14f, 1.65f, 360f, 940f, 26f, 8, 8, shortLabelAr = "شوتقن"),
+    LEGENDARY_MINIGUN("رشاش ثقيل أسطوري (Minigun)", 17f, 18.0f, 760f, 1340f, 5.2f, 1, 120, shortLabelAr = "ميني جن"),
     LAST_BREATH_PISTOL("مسدس اللحظات الأخيرة", 34f, 3.2f, 760f, 1480f, 0.25f, 1, -1, shortLabelAr = "لحظات"),
-    TACTICAL_SMG("رشاش تكتيكي", 14f, 9.2f, 510f, 980f, 5.5f, 1, 32, shortLabelAr = "رشاش"),
+    TACTICAL_SMG("رشاش تكتيكي", 14f, 9.2f, 510f, 980f, 5.5f, 1, 32, shortLabelAr = "تكتيكي"),
     DRUM_GUN("الرشاش الأسطواني", 17f, 8.8f, 560f, 990f, 6.5f, 1, 40, shortLabelAr = "أسطواني"),
     MYTHIC_SMG("الرشاش الأسطوري السريع", 22f, 11.2f, 620f, 1120f, 3.5f, 1, 45, shortLabelAr = "أسطوري"),
     PUMP_SHOTGUN("شوزن السحب الثقيل", 13f, 1.3f, 320f, 860f, 22f, 6, 8, shortLabelAr = "بامب"),
@@ -156,13 +159,13 @@ enum class WeaponType(
     STRIKER_AR("رشاش سريع ثقيل", 22f, 5.8f, 690f, 1100f, 3.8f, 1, 30, shortLabelAr = "هيفى"),
     GRENADE_LAUNCHER("قاذف القنابل", 56f, 1.1f, 520f, 520f, 4f, 1, 6, isExplosive = true, shortLabelAr = "قنابل"),
     SILENT_SNIPER("قناصة الموت الصامت", 68f, 0.85f, 950f, 1650f, 0.5f, 1, 5, shortLabelAr = "قناصة"),
-    SWORD("مطرقة عادية", 46f, 2.3f, 115f, 0f, 0f, 1, -1, isMelee = true, shortLabelAr = "مطرقة"),
-    SPEAR("مطرقة نادرة", 56f, 1.9f, 140f, 0f, 0f, 1, -1, isMelee = true, shortLabelAr = "مسننة"),
     MINES("الألغام", 75f, 1.2f, 40f, 0f, 0f, 1, 4, isMine = true, shortLabelAr = "ألغام"),
     MINI_SHIELD("درع صغير", 0f, 1f, 0f, 0f, 0f, 0, 3, isConsumable = true, shieldRestore = 30f, shortLabelAr = "درع ص"),
     BIG_SHIELD("درع كبير", 0f, 1f, 0f, 0f, 0f, 0, 2, isConsumable = true, shieldRestore = 60f, shortLabelAr = "درع ك"),
     INFINITY_SHIELD("درع إنفينيتي", 0f, 1f, 0f, 0f, 0f, 0, 1, isConsumable = true, shieldRestore = 120f, grantsEnergyShieldSec = 6f, shortLabelAr = "إنفينيتي"),
     MEDKIT("حقيبة إسعاف", 0f, 1f, 0f, 0f, 0f, 0, 2, isConsumable = true, hpRestore = 100f, shortLabelAr = "إسعاف"),
+    LASER_BOW("قوس الليزر", 64f, 1.9f, 1250f, 1950f, 0.15f, 1, 14, shortLabelAr = "قوس ليزر"),
+    PLASMA_CANNON("مدفع البلازما", 88f, 0.95f, 960f, 780f, 1.0f, 1, 8, isExplosive = true, shortLabelAr = "بلازما"),
 }
 
 data class WeaponInstance(
@@ -191,6 +194,9 @@ enum class MapZone(
     WAVE_STADIUM("استاد الموج", Color(0xFF16A34A)),
     BLUE_ENERGY_STATIONS("محطات الطاقة الزرقاء", KaosElectricCyan),
     TIGER_STRONGHOLD("معقل النمور", KaosTigerYellow),
+    GREEN_FOREST("الغابة الخضراء", Color(0xFF10B981)),
+    DESERT_DUNES("المنطقة الصحراوية", Color(0xFFF59E0B)),
+    ANCIENT_RUINS("الأطلال الأثرية", Color(0xFF38BDF8)),
 }
 
 data class Question(
@@ -207,6 +213,7 @@ enum class QuizPurpose {
     UPGRADE_BENCH,
     FREEZE_ENEMY,
     MYTHIC_FUSION,
+    CHEST_SCIENCE,
 }
 
 data class ActiveQuiz(
@@ -218,6 +225,7 @@ data class ActiveQuiz(
     val requiredCount: Int = 1,
     val eliminatedIndices: Set<Int> = emptySet(),
     val targetEnemyId: String? = null,
+    val activeChestId: String? = null,
     val doubleRewardActive: Boolean = false,
 )
 
@@ -265,6 +273,10 @@ data class Combatant(
     var jumpHeight: Float = 0f,
     var jumpCooldown: Float = 0f,
     var isCrouching: Boolean = false,
+    var dashTimer: Float = 0f,
+    var dashCooldown: Float = 0f,
+    var dashDirX: Float = 1f,
+    var dashDirY: Float = 0f,
     var focusEnergy: Float = 40f,
     var isChargingFocus: Boolean = false,
     var xrayTimer: Float = 0f,
@@ -290,6 +302,22 @@ data class LootChest(
     val zone: MapZone,
     var opened: Boolean = false,
     var glowPhase: Float = 0f,
+    val isSupplyDrop: Boolean = false,
+)
+
+enum class MapPropKind {
+    FOREST_TREE,
+    DESERT_DUNE,
+    OASIS_POOL,
+    RUIN_PILLAR,
+}
+
+data class MapProp(
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val kind: MapPropKind,
+    val variant: Int = 0,
 )
 
 data class UpgradeBench(
@@ -307,6 +335,12 @@ data class DroppedHammer(
     var available: Boolean = false,
 )
 
+data class MinigunPickup(
+    val x: Float,
+    val y: Float,
+    var available: Boolean = true,
+)
+
 data class Projectile(
     val id: Long,
     val ownerId: String,
@@ -321,6 +355,12 @@ data class Projectile(
     val isExplosive: Boolean = false,
     val isGolden: Boolean = false,
     val isMythicLightning: Boolean = false,
+    val isPlasma: Boolean = false,
+    val isLaserArrow: Boolean = false,
+    val isElectricBullet: Boolean = false,
+    val isMinigunBullet: Boolean = false,
+    val isShotgunPellet: Boolean = false,
+    val isSmgBullet: Boolean = false,
 )
 
 data class PlacedMine(
@@ -377,7 +417,8 @@ enum class ReticleMode {
     SHOTGUN,
     SMG,
     CLUTCH_PISTOL,
-    HAMMER,
+    MINIGUN,
+    ELECTRIC_AR,
 }
 
 data class FloatingText(
@@ -470,6 +511,9 @@ data class GameHudState(
     val isJumping: Boolean = false,
     val jumpCooldownFraction: Float = 0f,
     val isCrouching: Boolean = false,
+    val isDashing: Boolean = false,
+    val dashCooldownFraction: Float = 0f,
+    val canPickupMinigun: Boolean = false,
     val focusEnergy: Float = 0f,
     val isChargingFocus: Boolean = false,
     val xrayActive: Boolean = false,
