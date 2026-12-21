@@ -92,7 +92,7 @@ fun LoginScreen(
     onClearError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var option by remember { mutableStateOf(LoginOption.QUICK_GUEST) }
+    var option by remember { mutableStateOf(LoginOption.EMAIL_GOOGLE) }
     var usePasscode by remember { mutableStateOf(false) }
     var isRegisterMode by remember(savedLocalProfile.identifier) {
         mutableStateOf(savedLocalProfile.identifier.isBlank())

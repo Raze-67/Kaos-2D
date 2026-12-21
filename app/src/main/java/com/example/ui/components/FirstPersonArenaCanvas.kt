@@ -1,7 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.example.R
 import com.example.engine.GameEngine
+import com.example.model.CameraMode
 import com.example.model.Combatant
 import com.example.model.EntityKind
 import com.example.model.MapPropKind
@@ -96,7 +97,8 @@ private data class FpvBillboard(
 fun FirstPersonArenaCanvas(
     engine: GameEngine,
     frameTick: Long,
-    onLookDelta: (Float) -> Unit,
+    onLookDelta: (Float, Float) -> Unit,
+    isThirdPerson: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -131,9 +133,9 @@ fun FirstPersonArenaCanvas(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, dragAmount ->
+                detectDragGestures { change, dragAmount ->
                     change.consume()
-                    onLookDelta(dragAmount * 0.0046f)
+                    onLookDelta(dragAmount.x * 0.0046f, dragAmount.y * 0.0032f)
                 }
             },
     ) {
@@ -151,7 +153,9 @@ fun FirstPersonArenaCanvas(
         val shakeY = if (engine.screenShake > 0.2f) (Random.nextFloat() - 0.5f) * engine.screenShake * 1.1f else 0f
         val crouchShift = if (p.isCrouching) h * 0.065f else 0f
         val jumpShift = -p.jumpHeight * h * 0.14f
-        val horizonY = (h * 0.48f - crouchShift + jumpShift + walkBob + shakeY).coerceIn(h * 0.2f, h * 0.72f)
+        val pitchShift = -engine.cameraPitch * h * 0.42f
+        val tppShift = if (isThirdPerson) -h * 0.03f else 0f
+        val horizonY = (h * 0.48f - crouchShift + jumpShift + pitchShift + tppShift + walkBob + shakeY).coerceIn(h * 0.18f, h * 0.78f)
 
         val zone = engine.getZoneAt(p.x, p.y)
         val inStorm = hypot(p.x - engine.stormCenterX, p.y - engine.stormCenterY) > engine.stormRadius
@@ -879,18 +883,76 @@ fun FirstPersonArenaCanvas(
             drawSpeedLines(engine.worldTime, movingFrac, if (p.doubleFireTimer > 0f) KaosGoldBright else if (p.mythicPowerTimer > 0f) KaosElectricCyan else Color.White)
         }
 
-        // 6. Center First-Person ADS Reticle (matches equipped weapon!)
+        // 6. Center ADS Reticle (matches equipped weapon!)
         drawFpvReticle(p, engine, w * 0.5f, h * 0.48f)
 
-        // 7. Foreground First-Person Held Weapon Viewmodel with Bob, Sway, Recoil & Muzzle Flash!
-        drawFpvWeaponViewmodel(
-            player = p,
-            engine = engine,
-            sprites = sprites,
-            movingFrac = movingFrac,
-            viewportW = w,
-            viewportH = h,
-        )
+        // 7. Either Third-Person Hero Avatar OR First-Person Held Weapon Viewmodel!
+        if (isThirdPerson) {
+            val heroX = w * 0.5f + sin(engine.worldTime * 8f) * 3f * movingFrac.coerceAtMost(1f)
+            val heroFootY = h * 0.90f - p.jumpHeight * 42f + walkBob * 0.5f
+            val skin = p.equippedSkin
+            // Ground contact shadow
+            drawOval(
+                color = Color(0x66000000),
+                topLeft = Offset(heroX - 44f, heroFootY - 12f),
+                size = Size(88f, 22f),
+            )
+            // Back accessory behind the hero in Third-Person!
+            drawAnimatedBackAccessory(
+                accessory = p.backAccessory,
+                anchorX = heroX,
+                anchorY = heroFootY - 102f,
+                scale = 1.45f,
+                facingDirX = 0f,
+                speedFraction = movingFrac,
+                worldTime = engine.worldTime,
+                phaseOffset = 0f,
+                primaryColor = skin.accentColor,
+                isGolden = p.hasGoldenSkin,
+                alpha = if (p.stealthTimer > 0f) 0.4f else 1f,
+            )
+            // Torso armored jacket tinted by equipped Skin
+            drawRoundRect(
+                color = skin.bodyTint,
+                topLeft = Offset(heroX - 30f, heroFootY - 118f),
+                size = Size(60f, 76f),
+                cornerRadius = CornerRadius(18f, 18f),
+            )
+            drawRoundRect(
+                color = skin.accentColor,
+                topLeft = Offset(heroX - 30f, heroFootY - 118f),
+                size = Size(60f, 76f),
+                cornerRadius = CornerRadius(18f, 18f),
+                style = Stroke(width = 3.5f),
+            )
+            // Glowing shoulder armor pads & back energy core
+            drawCircle(skin.accentColor, radius = 10f, center = Offset(heroX, heroFootY - 82f))
+            // Helmet / Head
+            drawCircle(Color(0xFF0F172A), radius = 24f, center = Offset(heroX, heroFootY - 140f))
+            drawCircle(skin.accentColor, radius = 24f, center = Offset(heroX, heroFootY - 140f), style = Stroke(width = 3f))
+            // Parachute canopy silhouette when skydiving with held parachute!
+            if (engine.matchPhase == com.example.model.MatchPhase.SKYDIVING && engine.parachuteDeployed && engine.parachuteHeld) {
+                drawArc(
+                    color = KaosElectricCyan,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset(heroX - 110f, heroFootY - 290f),
+                    size = Size(220f, 95f),
+                )
+                drawLine(Color.White, Offset(heroX - 95f, heroFootY - 242f), Offset(heroX - 24f, heroFootY - 118f), 2.5f)
+                drawLine(Color.White, Offset(heroX + 95f, heroFootY - 242f), Offset(heroX + 24f, heroFootY - 118f), 2.5f)
+            }
+        } else if (p.activeWeapon.type != WeaponType.UNARMED || p.hasMythicHammer) {
+            drawFpvWeaponViewmodel(
+                player = p,
+                engine = engine,
+                sprites = sprites,
+                movingFrac = movingFrac,
+                viewportW = w,
+                viewportH = h,
+            )
+        }
 
         // 8. Soft floating Storm, X-Ray, Focus Charge & Fusion Sky vignettes
         if (xrayActive) {

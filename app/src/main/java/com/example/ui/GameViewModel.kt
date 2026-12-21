@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CloudUiState
+import com.example.data.GamePrefsStore
 import com.example.data.LeaderboardEntry
 import com.example.data.LobbyRoom
 import com.example.data.OnlineRepository
@@ -15,8 +16,11 @@ import com.example.model.BackAccessory
 import com.example.model.Difficulty
 import com.example.model.GameHudState
 import com.example.model.HeroClass
+import com.example.model.KaosSkin
 import com.example.model.MatchResult
+import com.example.model.OrbxEconomyState
 import com.example.model.PlayerProfile
+import com.example.model.PlayerSettings
 import com.example.model.Semester
 import com.example.model.Subject
 import com.example.model.SupportCardType
@@ -36,8 +40,17 @@ class GameViewModel(
     val currentUid: String,
     val isCloudSignedIn: Boolean,
     private val localRepository: PlayerRepository? = null,
+    private val prefsStore: GamePrefsStore? = null,
 ) : ViewModel() {
     val engine = GameEngine()
+
+    val settings: StateFlow<PlayerSettings> = prefsStore?.settingsFlow
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlayerSettings())
+        ?: MutableStateFlow(PlayerSettings()).asStateFlow()
+
+    val economy: StateFlow<OrbxEconomyState> = prefsStore?.economyFlow
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OrbxEconomyState())
+        ?: MutableStateFlow(OrbxEconomyState()).asStateFlow()
 
     private val fallbackProfile = MutableStateFlow(
         PlayerProfile(
@@ -125,6 +138,27 @@ class GameViewModel(
         if (repository != null && isCloudSignedIn) {
             viewModelScope.launch {
                 repository.ensureProfileInitialized(currentUid)
+            }
+        }
+        viewModelScope.launch {
+            settings.collect { s -> engine.updateSettings(s) }
+        }
+        viewModelScope.launch {
+            economy.collect { econ ->
+                engine.orbxBalance = econ.balance
+                engine.setEquippedSkin(econ.equippedSkin)
+                engine.xrayBonusSec = econ.xrayBonusSeconds
+                engine.doubleFireBonusSec = econ.doubleFireBonusSeconds
+            }
+        }
+        engine.onOrbxEarned = { amount ->
+            if (prefsStore != null && amount > 0) {
+                viewModelScope.launch { prefsStore.addOrbx(amount) }
+            }
+        }
+        engine.onConsumeLuckBoost = {
+            if (prefsStore != null) {
+                viewModelScope.launch { prefsStore.consumeLuckBoost() }
             }
         }
         engine.onMatchEnded = { result ->
@@ -315,6 +349,7 @@ class GameViewModel(
             )
         }
         val playerName = profile.value.name.ifBlank { "البطل" }
+        val econ = economy.value
         engine.startMatch(
             playerName = playerName,
             hero = hero,
@@ -322,6 +357,12 @@ class GameViewModel(
             semester = semester,
             equipGoldenSkin = equipGolden,
             difficulty = difficulty,
+            equippedSkin = econ.equippedSkin,
+            luckBoostActive = econ.luckBoostCharges > 0,
+            xrayBonusSec = econ.xrayBonusSeconds,
+            doubleFireBonusSec = econ.doubleFireBonusSeconds,
+            settings = settings.value,
+            currentOrbxBalance = econ.balance,
         )
         _hudState.value = engine.buildHudSnapshot()
         _screen.value = AppScreen.PLAYING
@@ -367,7 +408,8 @@ class GameViewModel(
     fun pickupCenterMinigun() = engine.tryPickupCenterMinigun()
     fun toggleCrouch() = engine.togglePlayerCrouch()
     fun toggleCameraMode() = engine.toggleCameraMode()
-    fun applyLookDelta(deltaRadians: Float) = engine.applyLookDelta(deltaRadians)
+    fun applyLookDelta(deltaYawRadians: Float, deltaPitchRadians: Float = 0f) =
+        engine.applyLookDelta(deltaYawRadians, deltaPitchRadians)
     fun setBackAccessory(accessory: BackAccessory) = engine.setBackAccessory(accessory)
     fun toggleFocusCharge() = engine.triggerFocusActivateOrChargeToggle()
     fun useSupportCard(type: SupportCardType) = engine.useSupportCard(type)
@@ -376,4 +418,48 @@ class GameViewModel(
     fun cancelWeaponSwap() = engine.cancelWeaponSwap()
     fun acceptLootOffer() = engine.acceptLootOffer()
     fun declineLootOffer() = engine.declineLootOffer()
+
+    // New controls: Reload, Warm-Up Lobby, Sibertron Plane, Parachute
+    fun reloadWeapon() = engine.reloadPlayerWeapon()
+    fun startWarmupQuiz() = engine.startWarmupQuiz()
+    fun launchAircraftNow() = engine.launchAircraftNow()
+    fun jumpFromAircraft() = engine.jumpFromAircraft()
+    fun toggleParachute() = engine.toggleParachute()
+
+    // Settings & ORBX Shop actions
+    fun updateSettings(newSettings: PlayerSettings) {
+        engine.updateSettings(newSettings)
+        if (prefsStore != null) {
+            viewModelScope.launch { prefsStore.saveSettings(newSettings) }
+        }
+    }
+
+    fun buyLuckBoost() {
+        if (prefsStore != null) {
+            viewModelScope.launch { prefsStore.buyLuckBoost(3) }
+        }
+    }
+
+    fun buyOrEquipSkin(skin: KaosSkin) {
+        if (prefsStore != null) {
+            viewModelScope.launch {
+                val ok = prefsStore.buyOrEquipSkin(skin)
+                if (ok) engine.setEquippedSkin(skin)
+            }
+        } else {
+            engine.setEquippedSkin(skin)
+        }
+    }
+
+    fun upgradeXrayFocus() {
+        if (prefsStore != null) {
+            viewModelScope.launch { prefsStore.upgradeXrayFocus(5) }
+        }
+    }
+
+    fun upgradeDoubleFireFocus() {
+        if (prefsStore != null) {
+            viewModelScope.launch { prefsStore.upgradeDoubleFireFocus(6) }
+        }
+    }
 }

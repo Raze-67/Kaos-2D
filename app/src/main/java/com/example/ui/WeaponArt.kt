@@ -28,6 +28,7 @@ fun weaponDrawableRes(type: WeaponType, rarity: WeaponRarity = WeaponRarity.COMM
         WeaponType.CLOSE_SHOTGUN,
         WeaponType.LEGENDARY_MINIGUN,
         WeaponType.LASER_BOW,
-        WeaponType.PLASMA_CANNON -> null
+        WeaponType.PLASMA_CANNON,
+        WeaponType.UNARMED -> null
     }
 }

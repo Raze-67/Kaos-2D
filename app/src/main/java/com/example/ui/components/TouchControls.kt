@@ -21,7 +21,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.GameHudState
+import com.example.model.MatchPhase
 import com.example.model.SupportCardType
 import com.example.ui.theme.KaosDangerRed
 import com.example.ui.theme.KaosElectricCyan
@@ -64,6 +67,8 @@ fun TouchControlsOverlay(
     onPickupMinigun: () -> Unit,
     onStartFusion: () -> Unit,
     onCycleWeapon: () -> Unit,
+    onReload: () -> Unit,
+    onJump: () -> Unit,
     onDash: () -> Unit,
     onToggleFocusCharge: () -> Unit,
     onUseCard: (SupportCardType) -> Unit,
@@ -90,6 +95,9 @@ fun TouchControlsOverlay(
             )
         }
 
+        // Hide movement joystick while riding Sibertron aircraft
+        if (hud.matchPhase == MatchPhase.AIRCRAFT_DROP) return@Box
+
         // === RIGHT: Aim & Fire Joystick + Contextual Action Buttons ===
         Column(
             modifier = Modifier
@@ -98,6 +106,9 @@ fun TouchControlsOverlay(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (hud.matchPhase != MatchPhase.PLAYING) {
+                return@Column
+            }
             // Contextual interactive buttons (appear only when near object / ready)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -250,15 +261,85 @@ fun TouchControlsOverlay(
                 }
             }
 
-            // Fast Dash + Weapon Swap + Big Aim/Fire Control
+            // Fast Dash + Jump + Reload + Weapon Swap + Big Aim/Fire Control
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val jumpReady = !hud.isJumping && hud.jumpCooldownFraction <= 0f
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .background(if (hud.isJumping) KaosElectricCyan else Color(0xCC0B2C4D))
+                        .border(1.8.dp, if (jumpReady || hud.isJumping) KaosElectricCyan else Color(0x44FFFFFF), CircleShape)
+                        .clickable(enabled = jumpReady) { onJump() }
+                        .testTag("touch_jump_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardDoubleArrowUp,
+                            contentDescription = "قفز",
+                            tint = if (hud.isJumping) KaosNavyDeep else KaosElectricCyan,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "قفز",
+                            color = if (hud.isJumping) KaosNavyDeep else Color.White,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
+                // Dedicated Reload button with circular progress ring
+                val canReload = !hud.isUnarmed && !hud.isReloading && hud.activeAmmoMax > 0 && hud.activeWeaponAmmo < hud.activeAmmoMax
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(if (hud.isReloading) Color(0xEE1E3A8A) else Color(0xCC0B1C36))
+                        .clickable(enabled = canReload) { onReload() }
+                        .testTag("reload_weapon_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = Color(0x44FFFFFF),
+                            radius = size.minDimension / 2f - 2f,
+                            style = Stroke(width = 2.8f),
+                        )
+                        if (hud.isReloading) {
+                            drawArc(
+                                color = KaosGoldBright,
+                                startAngle = -90f,
+                                sweepAngle = 360f * hud.reloadProgress.coerceIn(0f, 1f),
+                                useCenter = false,
+                                style = Stroke(width = 4.2f),
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "إعادة تلقيم",
+                            tint = if (hud.isReloading) KaosGoldBright else if (canReload) KaosElectricCyan else Color.White.copy(alpha = 0.4f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (hud.isReloading) "تلقيم" else if (hud.activeAmmoMax > 0) "${hud.activeWeaponAmmo}" else "∞",
+                            color = if (hud.isReloading) KaosGoldBright else Color.White,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
                 val dashReady = !hud.isDashing && hud.dashCooldownFraction <= 0f
                 Box(
                     modifier = Modifier
-                        .size(62.dp)
+                        .size(56.dp)
                         .clip(CircleShape)
                         .background(
                             when {
@@ -291,13 +372,13 @@ fun TouchControlsOverlay(
                             imageVector = Icons.Rounded.FlashOn,
                             contentDescription = "اندفاع سريع",
                             tint = if (hud.isDashing) KaosNavyDeep else if (dashReady) KaosElectricCyan else Color.White.copy(alpha = 0.55f),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = if (hud.isDashing) "تفادي!" else "اندفاع",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (hud.isDashing) KaosNavyDeep else if (dashReady) Color.White else Color.White.copy(alpha = 0.5f),
-                            fontSize = 9.5.sp,
+                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -305,7 +386,7 @@ fun TouchControlsOverlay(
 
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(50.dp)
                         .clip(CircleShape)
                         .background(Color(0xCC0B1C36))
                         .border(2.dp, hud.activeWeaponRarity.color, CircleShape)
@@ -317,16 +398,24 @@ fun TouchControlsOverlay(
                         imageVector = Icons.Rounded.SwapHoriz,
                         contentDescription = "تبديل السلاح",
                         tint = hud.activeWeaponRarity.color,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
 
                 // Dual Aim + Auto-Fire pad (press & hold fires with auto-aim; drag aims manually!)
                 VirtualJoystick(
-                    sizeDp = 112,
-                    accentColor = if (hud.mythicPowerRemaining > 0f) KaosElectricCyan else KaosDangerRed,
-                    label = if (hud.mythicPowerRemaining > 0f) "صاعقة" else "إطلاق",
-                    showCrosshair = true,
+                    sizeDp = 108,
+                    accentColor = when {
+                        hud.isUnarmed -> Color(0xFF64748B)
+                        hud.mythicPowerRemaining > 0f -> KaosElectricCyan
+                        else -> KaosDangerRed
+                    },
+                    label = when {
+                        hud.isUnarmed -> "صندوق!"
+                        hud.mythicPowerRemaining > 0f -> "صاعقة"
+                        else -> "إطلاق"
+                    },
+                    showCrosshair = !hud.isUnarmed,
                     testTag = "fire_aim_joystick",
                     onVectorChange = { x, y, active ->
                         onAimFireChange(x, y, active, active && hypot(x, y) > 0.14f)

@@ -71,12 +71,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AuthHelper
+import com.example.data.GamePrefsStore
 import com.example.data.GoogleAuthOutcome
 import com.example.data.OnlineRepository
 import com.example.data.PlayerRepository
 import com.example.model.AppScreen
 import com.example.model.AuthResult
 import com.example.model.CameraMode
+import com.example.model.MatchPhase
 import com.example.model.PlayerProfile
 import com.example.model.SupportCardType
 import com.example.ui.GameViewModel
@@ -84,8 +86,13 @@ import com.example.ui.components.ArenaCanvas
 import com.example.ui.components.FirstPersonArenaCanvas
 import com.example.ui.components.GameHudOverlay
 import com.example.ui.components.LootOfferBanner
+import com.example.ui.components.OrbxShopModal
+import com.example.ui.components.ParachuteOverlay
 import com.example.ui.components.QuizOverlay
+import com.example.ui.components.SettingsModal
+import com.example.ui.components.SibertronAircraftOverlay
 import com.example.ui.components.TouchControlsOverlay
+import com.example.ui.components.WarmupLobbyOverlay
 import com.example.ui.components.WeaponSwapOverlay
 import com.example.ui.screens.GameOverScreen
 import com.example.ui.screens.LobbyScreen
@@ -316,6 +323,7 @@ private fun KaosAuthGate() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val localRepo = remember { PlayerRepository(context.applicationContext) }
+    val prefsStore = remember { GamePrefsStore(context.applicationContext) }
     val savedLocalProfile by localRepo.profileFlow.collectAsStateWithLifecycle(initialValue = PlayerProfile())
     val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
     var currentUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser) }
@@ -348,6 +356,7 @@ private fun KaosAuthGate() {
                                 repository = runCatching { OnlineRepository(appContext) }.getOrNull(),
                                 currentUid = user.uid,
                                 isCloudSignedIn = true,
+                                prefsStore = prefsStore,
                             )
                         }
                     },
@@ -374,6 +383,7 @@ private fun KaosAuthGate() {
                                 currentUid = savedLocalProfile.identifier.ifBlank { "local_player" },
                                 isCloudSignedIn = false,
                                 localRepository = localRepo,
+                                prefsStore = prefsStore,
                             )
                         }
                     },
@@ -467,6 +477,10 @@ private fun AuthenticatedKaosApp(
     val hud by vm.hudState.collectAsStateWithLifecycle()
     val frameTick by vm.frameTick.collectAsStateWithLifecycle()
     val matchResult by vm.matchResult.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val economy by vm.economy.collectAsStateWithLifecycle()
+    var showSettingsModal by remember { mutableStateOf(false) }
+    var showOrbxShopModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(screen) {
         if (screen == AppScreen.PLAYING) {
@@ -480,124 +494,189 @@ private fun AuthenticatedKaosApp(
         }
     }
 
-    when (screen) {
-        AppScreen.LOGIN, AppScreen.LOBBY -> {
-            LobbyScreen(
-                profile = profile,
-                currentUid = vm.currentUid,
-                leaderboardState = leaderboardState,
-                waitingLobbiesState = waitingLobbiesState,
-                activeLobby = activeLobby,
-                onlineBusy = onlineBusy,
-                onlineError = onlineError,
-                onCreateLobby = vm::createOnlineLobby,
-                onJoinLobbyByCode = vm::joinOnlineLobbyByCode,
-                onJoinLobby = vm::joinOnlineLobby,
-                onLeaveLobby = vm::leaveOnlineLobby,
-                onStartLobbyMatch = vm::startOnlineLobbyMatch,
-                onClearOnlineError = vm::clearOnlineError,
-                onLogout = onLogout,
-                onStartBattle = vm::startBattle,
-                selectedBackAccessory = vm.engine.playerBackAccessory,
-                onSelectBackAccessory = vm::setBackAccessory,
-            )
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (screen) {
+            AppScreen.LOGIN, AppScreen.LOBBY -> {
+                LobbyScreen(
+                    profile = profile,
+                    currentUid = vm.currentUid,
+                    leaderboardState = leaderboardState,
+                    waitingLobbiesState = waitingLobbiesState,
+                    activeLobby = activeLobby,
+                    onlineBusy = onlineBusy,
+                    onlineError = onlineError,
+                    onCreateLobby = vm::createOnlineLobby,
+                    onJoinLobbyByCode = vm::joinOnlineLobbyByCode,
+                    onJoinLobby = vm::joinOnlineLobby,
+                    onLeaveLobby = vm::leaveOnlineLobby,
+                    onStartLobbyMatch = vm::startOnlineLobbyMatch,
+                    onClearOnlineError = vm::clearOnlineError,
+                    onLogout = onLogout,
+                    onStartBattle = vm::startBattle,
+                    selectedBackAccessory = vm.engine.playerBackAccessory,
+                    onSelectBackAccessory = vm::setBackAccessory,
+                    orbxBalance = economy.balance,
+                    onOpenOrbxShop = { showOrbxShopModal = true },
+                    onOpenSettings = { showSettingsModal = true },
+                )
+            }
 
-        AppScreen.PLAYING -> {
-            BackHandler { vm.goToLobby() }
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (hud.cameraMode == CameraMode.FIRST_PERSON) {
-                    FirstPersonArenaCanvas(
-                        engine = vm.engine,
-                        frameTick = frameTick,
-                        onLookDelta = vm::applyLookDelta,
-                    )
-                } else {
-                    ArenaCanvas(
-                        engine = vm.engine,
-                        frameTick = frameTick,
-                    )
+            AppScreen.PLAYING -> {
+                BackHandler {
+                    when {
+                        showSettingsModal -> showSettingsModal = false
+                        showOrbxShopModal -> showOrbxShopModal = false
+                        else -> vm.goToLobby()
+                    }
                 }
-                GameHudOverlay(
-                    engine = vm.engine,
-                    hud = hud,
-                    frameTick = frameTick,
-                    onSelectWeapon = vm::selectWeaponSlot,
-                    onJump = vm::jump,
-                    onToggleCrouch = vm::toggleCrouch,
-                    onToggleCamera = vm::toggleCameraMode,
-                    onExitToLobby = vm::goToLobby,
-                )
-                TouchControlsOverlay(
-                    hud = hud,
-                    onMoveChange = vm::setMoveInput,
-                    onAimFireChange = vm::setAimFireInput,
-                    onOpenChest = vm::openNearestChest,
-                    onUseBench = vm::useNearestUpgradeBench,
-                    onPickupHammer = vm::pickupNearbyHammer,
-                    onPickupMinigun = vm::pickupCenterMinigun,
-                    onStartFusion = vm::startMythicFusion,
-                    onCycleWeapon = vm::cycleWeapon,
-                    onDash = vm::dash,
-                    onToggleFocusCharge = vm::toggleFocusCharge,
-                    onUseCard = vm::useSupportCard,
-                )
-                if (hud.activeQuiz == null && hud.pendingWeaponSwap == null) {
-                    hud.pendingLootOffer?.let { offer ->
-                        LootOfferBanner(
-                            offer = offer,
-                            slotsUsed = hud.weaponSlots.size,
-                            maxSlots = com.example.engine.GameEngine.MAX_WEAPON_SLOTS,
-                            onAccept = vm::acceptLootOffer,
-                            onDecline = vm::declineLootOffer,
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (hud.cameraMode == CameraMode.FIRST_PERSON || hud.cameraMode == CameraMode.THIRD_PERSON) {
+                        FirstPersonArenaCanvas(
+                            engine = vm.engine,
+                            frameTick = frameTick,
+                            onLookDelta = vm::applyLookDelta,
+                            isThirdPerson = hud.cameraMode == CameraMode.THIRD_PERSON,
+                        )
+                    } else {
+                        ArenaCanvas(
+                            engine = vm.engine,
+                            frameTick = frameTick,
+                        )
+                    }
+                    GameHudOverlay(
+                        engine = vm.engine,
+                        hud = hud,
+                        frameTick = frameTick,
+                        onSelectWeapon = vm::selectWeaponSlot,
+                        onJump = vm::jump,
+                        onToggleCrouch = vm::toggleCrouch,
+                        onToggleCamera = vm::toggleCameraMode,
+                        onOpenSettings = { showSettingsModal = true },
+                        onOpenOrbxShop = { showOrbxShopModal = true },
+                        onExitToLobby = vm::goToLobby,
+                    )
+                    TouchControlsOverlay(
+                        hud = hud,
+                        onMoveChange = vm::setMoveInput,
+                        onAimFireChange = vm::setAimFireInput,
+                        onOpenChest = vm::openNearestChest,
+                        onUseBench = vm::useNearestUpgradeBench,
+                        onPickupHammer = vm::pickupNearbyHammer,
+                        onPickupMinigun = vm::pickupCenterMinigun,
+                        onStartFusion = vm::startMythicFusion,
+                        onCycleWeapon = vm::cycleWeapon,
+                        onReload = vm::reloadWeapon,
+                        onJump = vm::jump,
+                        onDash = vm::dash,
+                        onToggleFocusCharge = vm::toggleFocusCharge,
+                        onUseCard = vm::useSupportCard,
+                    )
+
+                    // Match Phase Overlays: Warm-Up Lobby, Sibertron Plane, Parachute Skydiving
+                    when (hud.matchPhase) {
+                        MatchPhase.PRE_MATCH_LOBBY -> {
+                            WarmupLobbyOverlay(
+                                hud = hud,
+                                onStartWarmupQuiz = vm::startWarmupQuiz,
+                                onLaunchNow = vm::launchAircraftNow,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
+                        MatchPhase.AIRCRAFT_DROP -> {
+                            SibertronAircraftOverlay(
+                                hud = hud,
+                                onJump = vm::jumpFromAircraft,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
+                        MatchPhase.SKYDIVING -> {
+                            ParachuteOverlay(
+                                hud = hud,
+                                onToggleParachute = vm::toggleParachute,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
+                        MatchPhase.PLAYING -> Unit
+                    }
+
+                    if (hud.activeQuiz == null && hud.pendingWeaponSwap == null && hud.matchPhase == MatchPhase.PLAYING) {
+                        hud.pendingLootOffer?.let { offer ->
+                            LootOfferBanner(
+                                offer = offer,
+                                slotsUsed = hud.weaponSlots.size,
+                                maxSlots = com.example.engine.GameEngine.MAX_WEAPON_SLOTS,
+                                onAccept = vm::acceptLootOffer,
+                                onDecline = vm::declineLootOffer,
+                            )
+                        }
+                    }
+                    hud.activeQuiz?.let { quiz ->
+                        QuizOverlay(
+                            quiz = quiz,
+                            eliminateCardCount = hud.cards[SupportCardType.ELIMINATE_TWO] ?: 0,
+                            onAnswer = vm::submitQuizAnswer,
+                            onUseEliminateTwo = { vm.useSupportCard(SupportCardType.ELIMINATE_TWO) },
+                        )
+                    }
+                    hud.pendingWeaponSwap?.let { incoming ->
+                        WeaponSwapOverlay(
+                            incomingWeapon = incoming,
+                            currentSlots = hud.weaponSlots,
+                            onSwapSlot = vm::confirmWeaponSwap,
+                            onCancel = vm::cancelWeaponSwap,
                         )
                     }
                 }
-                hud.activeQuiz?.let { quiz ->
-                    QuizOverlay(
-                        quiz = quiz,
-                        eliminateCardCount = hud.cards[SupportCardType.ELIMINATE_TWO] ?: 0,
-                        onAnswer = vm::submitQuizAnswer,
-                        onUseEliminateTwo = { vm.useSupportCard(SupportCardType.ELIMINATE_TWO) },
+            }
+
+            AppScreen.GAME_OVER -> {
+                matchResult?.let { res ->
+                    GameOverScreen(
+                        result = res,
+                        totalWins = profile.wins,
+                        onRematch = vm::rematch,
+                        onReturnLobby = vm::goToLobby,
                     )
-                }
-                hud.pendingWeaponSwap?.let { incoming ->
-                    WeaponSwapOverlay(
-                        incomingWeapon = incoming,
-                        currentSlots = hud.weaponSlots,
-                        onSwapSlot = vm::confirmWeaponSwap,
-                        onCancel = vm::cancelWeaponSwap,
-                    )
-                }
+                } ?: LobbyScreen(
+                    profile = profile,
+                    currentUid = vm.currentUid,
+                    leaderboardState = leaderboardState,
+                    waitingLobbiesState = waitingLobbiesState,
+                    activeLobby = activeLobby,
+                    onlineBusy = onlineBusy,
+                    onlineError = onlineError,
+                    onCreateLobby = vm::createOnlineLobby,
+                    onJoinLobbyByCode = vm::joinOnlineLobbyByCode,
+                    onJoinLobby = vm::joinOnlineLobby,
+                    onLeaveLobby = vm::leaveOnlineLobby,
+                    onStartLobbyMatch = vm::startOnlineLobbyMatch,
+                    onClearOnlineError = vm::clearOnlineError,
+                    onLogout = onLogout,
+                    onStartBattle = vm::startBattle,
+                    selectedBackAccessory = vm.engine.playerBackAccessory,
+                    onSelectBackAccessory = vm::setBackAccessory,
+                    orbxBalance = economy.balance,
+                    onOpenOrbxShop = { showOrbxShopModal = true },
+                    onOpenSettings = { showSettingsModal = true },
+                )
             }
         }
 
-        AppScreen.GAME_OVER -> {
-            matchResult?.let { res ->
-                GameOverScreen(
-                    result = res,
-                    totalWins = profile.wins,
-                    onRematch = vm::rematch,
-                    onReturnLobby = vm::goToLobby,
-                )
-            } ?: LobbyScreen(
-                profile = profile,
-                currentUid = vm.currentUid,
-                leaderboardState = leaderboardState,
-                waitingLobbiesState = waitingLobbiesState,
-                activeLobby = activeLobby,
-                onlineBusy = onlineBusy,
-                onlineError = onlineError,
-                onCreateLobby = vm::createOnlineLobby,
-                onJoinLobbyByCode = vm::joinOnlineLobbyByCode,
-                onJoinLobby = vm::joinOnlineLobby,
-                onLeaveLobby = vm::leaveOnlineLobby,
-                onStartLobbyMatch = vm::startOnlineLobbyMatch,
-                onClearOnlineError = vm::clearOnlineError,
-                onLogout = onLogout,
-                onStartBattle = vm::startBattle,
-                selectedBackAccessory = vm.engine.playerBackAccessory,
-                onSelectBackAccessory = vm::setBackAccessory,
+        if (showSettingsModal) {
+            SettingsModal(
+                settings = settings,
+                onUpdateSettings = vm::updateSettings,
+                onDismiss = { showSettingsModal = false },
+            )
+        }
+        if (showOrbxShopModal) {
+            OrbxShopModal(
+                economy = economy,
+                onBuyLuckBoost = vm::buyLuckBoost,
+                onBuyOrEquipSkin = vm::buyOrEquipSkin,
+                onUpgradeXray = vm::upgradeXrayFocus,
+                onUpgradeDoubleFire = vm::upgradeDoubleFireFocus,
+                onDismiss = { showOrbxShopModal = false },
             )
         }
     }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -67,6 +68,7 @@ import com.example.model.Semester
 import com.example.model.Subject
 import com.example.ui.components.LeaderboardModal
 import com.example.ui.components.OnlineLobbiesModal
+import com.example.ui.components.OrbxBadgePill
 import com.example.ui.portraitRes
 import com.example.ui.theme.KaosElectricCyan
 import com.example.ui.theme.KaosGold
@@ -95,6 +97,9 @@ fun LobbyScreen(
     onStartBattle: (HeroClass, Subject, Semester, Boolean, Difficulty) -> Unit,
     selectedBackAccessory: BackAccessory = BackAccessory.ROYAL_CAPE,
     onSelectBackAccessory: (BackAccessory) -> Unit = {},
+    orbxBalance: Int = 0,
+    onOpenOrbxShop: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showLeaderboard by remember { mutableStateOf(false) }
@@ -237,6 +242,24 @@ fun LobbyScreen(
                                 colors = SwitchDefaults.colors(checkedThumbColor = KaosNavyDeep, checkedTrackColor = KaosGoldBright),
                             )
                         }
+                    }
+                    OrbxBadgePill(
+                        balance = orbxBalance,
+                        onClick = onOpenOrbxShop,
+                    )
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(KaosNavy)
+                            .border(1.dp, KaosElectricCyan.copy(alpha = 0.65f), CircleShape)
+                            .testTag("lobby_settings_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "إعدادات التحكم",
+                            tint = KaosElectricCyan,
+                        )
                     }
                     Row(
                         modifier = Modifier

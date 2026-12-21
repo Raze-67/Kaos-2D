@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.MatchResult
+import com.example.ui.components.OrbxCoinIcon
 import com.example.ui.theme.KaosDangerRed
 import com.example.ui.theme.KaosElectricCyan
 import com.example.ui.theme.KaosGold
@@ -85,9 +86,31 @@ fun GameOverScreen(
                 fontWeight = FontWeight.Bold,
             )
 
+            if (result.isVictory) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.horizontalGradient(listOf(Color(0xFF7F1D1D), Color(0xFF0369A1))),
+                        )
+                        .border(2.dp, KaosElectricCyan, RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OrbxCoinIcon(size = 24.dp)
+                    Text(
+                        text = "VICTORY! YOU EARNED +10 ORBX",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatBox("الإقصاءات", "${result.kills}", KaosElectricCyan)
                 StatBox("الإجابات الصحيحة", "${result.correctAnswers}", KaosGold)
+                StatBox("ORBX المكتسبة", "+${result.orbxEarned}", Color(0xFF38BDF8))
                 StatBox("مجموع الانتصارات", "$totalWins", KaosGoldBright)
             }
 

@@ -1,6 +1,7 @@
 package com.example.engine
 
 import androidx.compose.ui.graphics.Color
+import com.example.audio.SoundEffects
 import com.example.data.QuestionBank
 import com.example.model.ActiveQuiz
 import com.example.model.BackAccessory
@@ -15,15 +16,18 @@ import com.example.model.FireworkBurst
 import com.example.model.FloatingText
 import com.example.model.GameHudState
 import com.example.model.HeroClass
+import com.example.model.KaosSkin
 import com.example.model.LightningBolt
 import com.example.model.LootChest
 import com.example.model.MapProp
 import com.example.model.MapPropKind
 import com.example.model.MapZone
+import com.example.model.MatchPhase
 import com.example.model.MatchResult
 import com.example.model.MinigunPickup
 import com.example.model.Particle
 import com.example.model.PlacedMine
+import com.example.model.PlayerSettings
 import com.example.model.Projectile
 import com.example.model.Question
 import com.example.model.QuizPurpose
@@ -134,8 +138,42 @@ class GameEngine {
     var feedbackFlashText: String? = null
     var feedbackFlashTimer = 0f
 
+    // Match phase, Sibertron aircraft & parachute skydiving state
+    var matchPhase: MatchPhase = MatchPhase.PRE_MATCH_LOBBY
+    var lobbyCountdown = 18f
+    var lobbyWarmupBonusShield = 0
+    var aircraftStartX = 400f
+    var aircraftStartY = PIT_CENTER_Y
+    var aircraftEndX = WORLD_SIZE - 400f
+    var aircraftEndY = PIT_CENTER_Y
+    var aircraftX = 400f
+    var aircraftY = PIT_CENTER_Y
+    var aircraftAngle = 0f
+    var aircraftTimeRemaining = 20f
+    private val aircraftTotalDuration = 20f
+    var altitudeMeters = 180f
+    var parachuteDeployed = false
+    var parachuteHeld = false
+    private var fallDamageAccum = 0f
+    var sibertronLine = ""
+
+    // ORBX Economy & Settings state
+    var orbxBalance = 0
+    var orbxThisMatch = 0
+    var orbxSpawnedInMap = 0
+    val orbxMaxInMap = 10
+    var orbxFlashText: String? = null
+    var orbxFlashTimer = 0f
+    var luckBoostActive = false
+    var xrayBonusSec = 0f
+    var doubleFireBonusSec = 0f
+    var equippedSkin: KaosSkin = KaosSkin.DEFAULT
+        private set
+    var playerSettings: PlayerSettings = PlayerSettings()
+
     // Inputs & Camera Mode
     var cameraMode: CameraMode = CameraMode.FIRST_PERSON
+    var cameraPitch = 0f
     var playerBackAccessory: BackAccessory = BackAccessory.ROYAL_CAPE
     var moveInputX = 0f
     var moveInputY = 0f
@@ -148,8 +186,10 @@ class GameEngine {
     var fpvTurnVelocity = 0f
     private var dustEmitTimer = 0f
 
-    // Result callback
+    // Result & economy callbacks
     var onMatchEnded: ((MatchResult) -> Unit)? = null
+    var onOrbxEarned: ((Int) -> Unit)? = null
+    var onConsumeLuckBoost: (() -> Unit)? = null
     var renderVersion = 0L
 
     private val botNames = listOf(
@@ -170,10 +210,29 @@ class GameEngine {
         semester: Semester,
         equipGoldenSkin: Boolean,
         difficulty: Difficulty = Difficulty.EASY,
+        equippedSkin: KaosSkin = this.equippedSkin,
+        luckBoostActive: Boolean = false,
+        xrayBonusSec: Float = 0f,
+        doubleFireBonusSec: Float = 0f,
+        settings: PlayerSettings = this.playerSettings,
+        currentOrbxBalance: Int = this.orbxBalance,
+        skipWarmup: Boolean = false,
     ) {
         this.subject = subject
         this.semester = semester
         this.difficulty = difficulty
+        this.equippedSkin = equippedSkin
+        this.luckBoostActive = luckBoostActive
+        this.xrayBonusSec = xrayBonusSec
+        this.doubleFireBonusSec = doubleFireBonusSec
+        this.playerSettings = settings
+        this.orbxBalance = currentOrbxBalance
+        this.orbxThisMatch = 0
+        this.orbxSpawnedInMap = 0
+        this.orbxFlashText = null
+        this.orbxFlashTimer = 0f
+        this.sibertronLine = ""
+        this.cameraPitch = 0f
         this.matchActive = true
         this.worldTime = 0f
         this.pitBarrierOpen = false
@@ -198,6 +257,14 @@ class GameEngine {
         this.feedbackFlashText = null
         this.feedbackFlashTimer = 0f
         this.fireworkCooldown = 0f
+        this.lobbyCountdown = 18f
+        this.lobbyWarmupBonusShield = 0
+        this.aircraftTimeRemaining = aircraftTotalDuration
+        this.altitudeMeters = 180f
+        this.parachuteDeployed = false
+        this.parachuteHeld = false
+        this.fallDamageAccum = 0f
+        this.matchPhase = if (skipWarmup) MatchPhase.PLAYING else MatchPhase.PRE_MATCH_LOBBY
 
         combatants.clear()
         chests.clear()
@@ -225,9 +292,17 @@ class GameEngine {
         spawnHammers()
         spawnChestsAndBenches()
 
-        // Spawn player immediately inside the castle courtyard near glowing science chests!
+        // Spawn player inside the warm-up courtyard; drops empty-handed unless skipWarmup is used
         val playerSpawnX = PIT_CENTER_X - 180f
         val playerSpawnY = PIT_CENTER_Y + 230f
+        val startingWeapons = if (skipWarmup) {
+            mutableListOf(
+                WeaponInstance(WeaponType.FAST_SMG, WeaponRarity.RARE),
+                WeaponInstance(WeaponType.ELECTRIC_AR, WeaponRarity.EPIC),
+            )
+        } else {
+            mutableListOf()
+        }
         val p = Combatant(
             id = playerId,
             name = playerName.ifBlank { "البطل" },
@@ -238,15 +313,10 @@ class GameEngine {
             hp = 100f,
             maxHp = 100f,
             shield = hero.bonusShield + hero.teamShieldBoost,
-            maxShield = 120f,
+            maxShield = max(120f, hero.bonusShield + hero.teamShieldBoost),
             hasGoldenSkin = equipGoldenSkin,
-            weapons = mutableListOf(
-                WeaponInstance(WeaponType.FAST_SMG, WeaponRarity.RARE),
-                WeaponInstance(WeaponType.ELECTRIC_AR, WeaponRarity.EPIC),
-                WeaponInstance(WeaponType.CLOSE_SHOTGUN, WeaponRarity.RARE),
-                WeaponInstance(WeaponType.PLASMA_CANNON, WeaponRarity.EPIC),
-                WeaponInstance(WeaponType.LAST_BREATH_PISTOL, WeaponRarity.RARE),
-            ),
+            equippedSkin = equippedSkin,
+            weapons = startingWeapons,
             activeWeaponIndex = 0,
             backAccessory = playerBackAccessory,
         )
@@ -256,6 +326,10 @@ class GameEngine {
         fpvTurnVelocity = 0f
         cameraX = p.x
         cameraY = p.y
+
+        if (matchPhase == MatchPhase.PRE_MATCH_LOBBY) {
+            showBanner("ساحة الإحماء! حل الأسئلة لرفع الدرع (+5 فوق الحد الأقصى) قبل إقلاع Sibertron!", KaosElectricCyan)
+        }
 
         // Spawn 12 smart AI bots spread across ALL 7 biomes (Forest, Desert, Ruins, Castle, Stadium, Energy, Stronghold!)
         val botSpawns = listOf(
@@ -561,7 +635,45 @@ class GameEngine {
             feedbackFlashTimer -= dt
             if (feedbackFlashTimer <= 0f) feedbackFlashText = null
         }
+        if (orbxFlashTimer > 0f) {
+            orbxFlashTimer -= dt
+            if (orbxFlashTimer <= 0f) orbxFlashText = null
+        }
         if (fireworkCooldown > 0f) fireworkCooldown -= dt
+
+        // Update active quiz timer (works in both warm-up lobby and match!)
+        activeQuiz?.let { quiz ->
+            val nextTime = quiz.timeRemaining - dt
+            if (nextTime <= 0f) {
+                handleQuizTimeout(quiz)
+            } else {
+                activeQuiz = quiz.copy(timeRemaining = nextTime)
+            }
+        }
+
+        // Handle Pre-Match Warm-Up Lobby, Sibertron Plane Flight & Parachute Skydiving phases
+        when (matchPhase) {
+            MatchPhase.PRE_MATCH_LOBBY -> {
+                lobbyCountdown -= dt
+                updateWarmupLobby(dt)
+                updateEffects(dt)
+                if (lobbyCountdown <= 0f) {
+                    launchAircraftNow()
+                }
+                return
+            }
+            MatchPhase.AIRCRAFT_DROP -> {
+                updateAircraftDrop(dt)
+                updateEffects(dt)
+                return
+            }
+            MatchPhase.SKYDIVING -> {
+                updateSkydiving(dt)
+                updateEffects(dt)
+                return
+            }
+            MatchPhase.PLAYING -> Unit
+        }
 
         // Shrink the blue lightning storm gradually across the 5x world
         if (stormRadius > 420f) {
@@ -586,16 +698,6 @@ class GameEngine {
             )
             spawnLightningRing(dx, dy, 160f, KaosElectricCyan)
             showBanner("هبط صندوق علوم نادر في ${dropZone.labelAr}!", KaosGoldBright)
-        }
-
-        // Update active quiz timer (slow-motion pressure feels thrilling)
-        activeQuiz?.let { quiz ->
-            val nextTime = quiz.timeRemaining - dt
-            if (nextTime <= 0f) {
-                handleQuizTimeout(quiz)
-            } else {
-                activeQuiz = quiz.copy(timeRemaining = nextTime)
-            }
         }
 
         // Update Mythic Hammer Fusion countdown!
@@ -640,6 +742,18 @@ class GameEngine {
             if (entity.dashTimer > 0f) entity.dashTimer = max(0f, entity.dashTimer - dt)
             if (entity.xrayTimer > 0f) entity.xrayTimer = max(0f, entity.xrayTimer - dt)
             if (entity.doubleFireTimer > 0f) entity.doubleFireTimer = max(0f, entity.doubleFireTimer - dt)
+            if (entity.reloadTimer > 0f) {
+                entity.reloadTimer = max(0f, entity.reloadTimer - dt)
+                if (entity.reloadTimer <= 0f) {
+                    val w = entity.activeWeapon
+                    if (w.type.maxAmmo > 0) {
+                        w.ammo = w.type.maxAmmo
+                        if (entity.kind == EntityKind.PLAYER) {
+                            flashFeedback("تم التلقيم الكامل!")
+                        }
+                    }
+                }
+            }
             if (entity.kind == EntityKind.PLAYER) {
                 if (entity.isChargingFocus && entity.xrayTimer <= 0f) {
                     entity.focusEnergy = min(100f, entity.focusEnergy + dt * 46f)
@@ -794,13 +908,15 @@ class GameEngine {
         }
         val speed = baseSpeed * speedBoost * stanceMultiplier
         val mag = hypot(moveInputX, moveInputY)
-        if (cameraMode == CameraMode.FIRST_PERSON) {
+        if (cameraMode == CameraMode.FIRST_PERSON || cameraMode == CameraMode.THIRD_PERSON) {
             // Right stick horizontal turns camera smoothly while firing!
+            val sens = playerSettings.lookSensitivity
+            val signX = if (playerSettings.invertLookX) -1f else 1f
             if (manualAimActive && kotlin.math.abs(aimInputX) > 0.14f) {
-                val turnSpeed = 2.65f
-                val delta = aimInputX * turnSpeed * dt
+                val turnSpeed = 2.65f * sens
+                val delta = aimInputX * signX * turnSpeed * dt
                 p.angle += delta
-                fpvTurnVelocity = (fpvTurnVelocity * 0.6f) + (aimInputX * 0.4f)
+                fpvTurnVelocity = if (playerSettings.smoothLook) (fpvTurnVelocity * 0.6f) + (aimInputX * 0.4f) else aimInputX
             } else if (isFiring) {
                 // Soft forward-cone auto-aim assist in FPS so mobile shooting feels super crisp!
                 val assistRange = if (p.activeWeapon.type == WeaponType.LAST_BREATH_PISTOL) 900f else 720f
@@ -905,20 +1021,302 @@ class GameEngine {
         }
     }
 
-    fun applyLookDelta(deltaRadians: Float) {
+    fun applyLookDelta(deltaYawRadians: Float, deltaPitchRadians: Float = 0f) {
         val p = player ?: return
-        p.angle += deltaRadians
-        fpvTurnVelocity = (deltaRadians * 18f).coerceIn(-1.4f, 1.4f)
+        val sens = playerSettings.lookSensitivity
+        val signX = if (playerSettings.invertLookX) -1f else 1f
+        val signY = if (playerSettings.invertLookY) -1f else 1f
+        val appliedYaw = deltaYawRadians * sens * signX
+        val appliedPitch = deltaPitchRadians * sens * signY
+        if (playerSettings.smoothLook) {
+            p.angle += appliedYaw * 0.92f
+            cameraPitch = (cameraPitch + appliedPitch * 0.85f).coerceIn(-0.65f, 0.65f)
+            fpvTurnVelocity = (fpvTurnVelocity * 0.45f) + (appliedYaw * 12f).coerceIn(-1.4f, 1.4f) * 0.55f
+        } else {
+            p.angle += appliedYaw
+            cameraPitch = (cameraPitch + appliedPitch).coerceIn(-0.65f, 0.65f)
+            fpvTurnVelocity = (appliedYaw * 18f).coerceIn(-1.4f, 1.4f)
+        }
+    }
+
+    fun updateSettings(settings: PlayerSettings) {
+        this.playerSettings = settings
+    }
+
+    fun setEquippedSkin(skin: KaosSkin) {
+        this.equippedSkin = skin
+        player?.equippedSkin = skin
     }
 
     fun toggleCameraMode() {
-        cameraMode = if (cameraMode == CameraMode.FIRST_PERSON) CameraMode.TOP_DOWN else CameraMode.FIRST_PERSON
-        flashFeedback(if (cameraMode == CameraMode.FIRST_PERSON) "تم التبديل إلى منظور الشخص الأول!" else "تم التبديل إلى المنظور العلوي!")
+        cameraMode = when (cameraMode) {
+            CameraMode.FIRST_PERSON -> CameraMode.THIRD_PERSON
+            CameraMode.THIRD_PERSON -> CameraMode.TOP_DOWN
+            CameraMode.TOP_DOWN -> CameraMode.FIRST_PERSON
+        }
+        flashFeedback("تم التبديل إلى ${cameraMode.labelAr}!")
     }
 
     fun setBackAccessory(accessory: BackAccessory) {
         playerBackAccessory = accessory
         player?.backAccessory = accessory
+    }
+
+    // === WARM-UP LOBBY, SIBERTRON AIRCRAFT & PARACHUTE SKYDIVING ===
+
+    fun startWarmupQuiz() {
+        val p = player ?: return
+        if (matchPhase != MatchPhase.PRE_MATCH_LOBBY || activeQuiz != null) return
+        val q = nextQuestion()
+        val time = (14f + p.heroClass.bonusQuizSeconds + difficulty.quizBonusSeconds).coerceAtLeast(8f)
+        activeQuiz = ActiveQuiz(
+            purpose = QuizPurpose.LOBBY_WARMUP,
+            question = q,
+            timeTotal = time,
+            timeRemaining = time,
+            correctCount = 0,
+            requiredCount = 1,
+        )
+    }
+
+    fun launchAircraftNow() {
+        if (matchPhase != MatchPhase.PRE_MATCH_LOBBY) return
+        activeQuiz = null
+        matchPhase = MatchPhase.AIRCRAFT_DROP
+        aircraftTimeRemaining = aircraftTotalDuration
+        sibertronLine = "لتبدأ اللعبة ههههههه!"
+        SoundEffects.playSibertronLaugh()
+
+        // Pick a random straight flight path across the map (edge to opposite edge)
+        val laneOffset = (Random.nextFloat() - 0.5f) * 1800f
+        when (Random.nextInt(4)) {
+            0 -> {
+                aircraftStartX = 360f; aircraftStartY = (PIT_CENTER_Y + laneOffset).coerceIn(900f, WORLD_SIZE - 900f)
+                aircraftEndX = WORLD_SIZE - 360f; aircraftEndY = (PIT_CENTER_Y - laneOffset * 0.6f).coerceIn(900f, WORLD_SIZE - 900f)
+            }
+            1 -> {
+                aircraftStartX = WORLD_SIZE - 360f; aircraftStartY = (PIT_CENTER_Y + laneOffset).coerceIn(900f, WORLD_SIZE - 900f)
+                aircraftEndX = 360f; aircraftEndY = (PIT_CENTER_Y - laneOffset * 0.6f).coerceIn(900f, WORLD_SIZE - 900f)
+            }
+            2 -> {
+                aircraftStartX = (PIT_CENTER_X + laneOffset).coerceIn(900f, WORLD_SIZE - 900f); aircraftStartY = 360f
+                aircraftEndX = (PIT_CENTER_X - laneOffset * 0.6f).coerceIn(900f, WORLD_SIZE - 900f); aircraftEndY = WORLD_SIZE - 360f
+            }
+            else -> {
+                aircraftStartX = (PIT_CENTER_X + laneOffset).coerceIn(900f, WORLD_SIZE - 900f); aircraftStartY = WORLD_SIZE - 360f
+                aircraftEndX = (PIT_CENTER_X - laneOffset * 0.6f).coerceIn(900f, WORLD_SIZE - 900f); aircraftEndY = 360f
+            }
+        }
+        aircraftX = aircraftStartX
+        aircraftY = aircraftStartY
+        aircraftAngle = atan2(aircraftEndY - aircraftStartY, aircraftEndX - aircraftStartX)
+        player?.let {
+            it.x = aircraftX
+            it.y = aircraftY
+            it.angle = aircraftAngle
+            it.weapons.clear()
+        }
+        cameraX = aircraftX
+        cameraY = aircraftY
+        showBanner("Sibertron: لتبدأ اللعبة ههههههه! اقفز متى شئت قبل آخر ثانية!", KaosGoldBright)
+    }
+
+    fun jumpFromAircraft() {
+        if (matchPhase != MatchPhase.AIRCRAFT_DROP) return
+        matchPhase = MatchPhase.SKYDIVING
+        altitudeMeters = 180f
+        parachuteDeployed = false
+        parachuteHeld = false
+        fallDamageAccum = 0f
+        sibertronLine = ""
+        player?.let {
+            it.x = aircraftX
+            it.y = aircraftY
+            it.weapons.clear()
+            spawnBurst(it.x, it.y, 16, KaosElectricCyan, 200f)
+        }
+        SoundEffects.playParachutePop()
+        showBanner("قفزت من Sibertron! المظلة تُفتح تلقائياً عند 100 متر!", KaosElectricCyan)
+    }
+
+    fun toggleParachute() {
+        if (matchPhase != MatchPhase.SKYDIVING) return
+        if (!parachuteDeployed) {
+            // Allow manual early opening too if player presses it
+            parachuteDeployed = true
+            parachuteHeld = true
+            SoundEffects.playParachutePop()
+            flashFeedback("تم فتح المظلة مبكراً!")
+            return
+        }
+        parachuteHeld = !parachuteHeld
+        if (parachuteHeld) {
+            SoundEffects.playParachutePop()
+            flashFeedback("أمسكت بالمظلة! هبوط آمن")
+        } else {
+            flashFeedback("تحذير! أفلتّ المظلة: كل متر يسحب 1 من الصحة!")
+        }
+    }
+
+    private fun updateWarmupLobby(dt: Float) {
+        val p = player ?: return
+        chests.forEach { it.glowPhase += dt * 3f }
+        // Player moves freely without fighting in the courtyard
+        val prevFiring = isFiring
+        isFiring = false
+        updatePlayer(p, dt)
+        isFiring = prevFiring
+
+        // Friendly bots stroll nearby so the lobby feels alive
+        combatants.forEach { bot ->
+            if (!bot.alive || bot.kind != EntityKind.BOT) return@forEach
+            bot.aiThinkTimer -= dt
+            if (bot.aiThinkTimer <= 0f) {
+                bot.aiThinkTimer = 1.6f + Random.nextFloat() * 1.4f
+                val a = Random.nextFloat() * (2f * PI.toFloat())
+                val d = 120f + Random.nextFloat() * 260f
+                bot.aiTargetX = (PIT_CENTER_X + cos(a) * d).coerceIn(ISLAND_MARGIN + 80f, WORLD_SIZE - ISLAND_MARGIN - 80f)
+                bot.aiTargetY = (PIT_CENTER_Y + sin(a) * d).coerceIn(ISLAND_MARGIN + 80f, WORLD_SIZE - ISLAND_MARGIN - 80f)
+            }
+            val dx = bot.aiTargetX - bot.x
+            val dy = bot.aiTargetY - bot.y
+            val dist = hypot(dx, dy)
+            if (dist > 28f) {
+                bot.vx = (dx / dist) * 105f
+                bot.vy = (dy / dist) * 105f
+                bot.angle = atan2(dy, dx)
+                moveWithCollisions(bot, dt)
+            }
+        }
+        cameraX += (p.x - cameraX) * min(1f, dt * 8f)
+        cameraY += (p.y - cameraY) * min(1f, dt * 8f)
+    }
+
+    private fun updateAircraftDrop(dt: Float) {
+        aircraftTimeRemaining = max(0f, aircraftTimeRemaining - dt)
+        val progress = (1f - (aircraftTimeRemaining / aircraftTotalDuration)).coerceIn(0f, 1f)
+        aircraftX = aircraftStartX + (aircraftEndX - aircraftStartX) * progress
+        aircraftY = aircraftStartY + (aircraftEndY - aircraftStartY) * progress
+        player?.let {
+            it.x = aircraftX
+            it.y = aircraftY
+        }
+        cameraX += (aircraftX - cameraX) * min(1f, dt * 10f)
+        cameraY += (aircraftY - cameraY) * min(1f, dt * 10f)
+        if (Random.nextFloat() < 0.6f) {
+            spawnParticle(
+                aircraftX - cos(aircraftAngle) * 44f,
+                aircraftY - sin(aircraftAngle) * 44f,
+                -cos(aircraftAngle) * 90f + (Random.nextFloat() - 0.5f) * 30f,
+                -sin(aircraftAngle) * 90f + (Random.nextFloat() - 0.5f) * 30f,
+                0.45f,
+                7f,
+                if (Random.nextBoolean()) KaosElectricCyan else KaosIceWhite,
+            )
+        }
+        // Force-eject remaining passengers in the final second!
+        if (aircraftTimeRemaining <= 1f) {
+            flashFeedback("آخر ثانية! تم إنزال الجميع تلقائياً من Sibertron!")
+            jumpFromAircraft()
+        }
+    }
+
+    private fun updateSkydiving(dt: Float) {
+        val p = player ?: return
+        // Horizontal steering during drop
+        val steerSpeed = if (parachuteDeployed && parachuteHeld) 340f else 280f
+        val mag = hypot(moveInputX, moveInputY)
+        if (mag > 0.08f) {
+            if (cameraMode == CameraMode.FIRST_PERSON || cameraMode == CameraMode.THIRD_PERSON) {
+                val fwdX = cos(p.angle)
+                val fwdY = sin(p.angle)
+                val rightX = -fwdY
+                val rightY = fwdX
+                val f = -moveInputY / max(1f, mag)
+                val r = moveInputX / max(1f, mag)
+                p.vx = (fwdX * f + rightX * r) * steerSpeed
+                p.vy = (fwdY * f + rightY * r) * steerSpeed
+            } else {
+                p.vx = (moveInputX / max(1f, mag)) * steerSpeed
+                p.vy = (moveInputY / max(1f, mag)) * steerSpeed
+                p.angle = atan2(p.vy, p.vx)
+            }
+        } else {
+            p.vx *= 0.85f
+            p.vy *= 0.85f
+        }
+        p.x = (p.x + p.vx * dt).coerceIn(ISLAND_MARGIN + 40f, WORLD_SIZE - ISLAND_MARGIN - 40f)
+        p.y = (p.y + p.vy * dt).coerceIn(ISLAND_MARGIN + 40f, WORLD_SIZE - ISLAND_MARGIN - 40f)
+        cameraX += (p.x - cameraX) * min(1f, dt * 8f)
+        cameraY += (p.y - cameraY) * min(1f, dt * 8f)
+
+        // Vertical descent & auto-parachute at 100m
+        val descentRate = when {
+            !parachuteDeployed -> 34f
+            parachuteHeld -> 16f
+            else -> 42f // freefall after releasing parachute!
+        }
+        val deltaAlt = min(altitudeMeters, descentRate * dt)
+        altitudeMeters = max(0f, altitudeMeters - deltaAlt)
+
+        if (!parachuteDeployed && altitudeMeters <= 100f) {
+            parachuteDeployed = true
+            parachuteHeld = true
+            SoundEffects.playParachutePop()
+            spawnBurst(p.x, p.y, 18, KaosIceWhite, 160f)
+            showBanner("فُتحت المظلة تلقائياً على ارتفاع 100م! يمكنك إفلاتها والعودة إليها!", KaosElectricCyan)
+        }
+
+        // Fall damage when player releases the parachute: 1 HP per meter fallen!
+        if (parachuteDeployed && !parachuteHeld) {
+            fallDamageAccum += deltaAlt
+            val dmgInt = fallDamageAccum.toInt()
+            if (dmgInt >= 1) {
+                fallDamageAccum -= dmgInt
+                p.hp = max(1f, p.hp - dmgInt.toFloat())
+                p.hitFlashTimer = 0.1f
+                floatingTexts += FloatingText(
+                    p.x + (Random.nextFloat() - 0.5f) * 24f,
+                    p.y - 36f,
+                    "-$dmgInt",
+                    KaosDangerRed,
+                    0.55f,
+                    scale = 1.05f,
+                )
+            }
+        }
+
+        // Touchdown: player lands completely EMPTY-HANDED (Unarmed) near Quiz Chests!
+        if (altitudeMeters <= 0f) {
+            matchPhase = MatchPhase.PLAYING
+            parachuteDeployed = false
+            parachuteHeld = false
+            p.weapons.clear()
+            p.activeWeaponIndex = 0
+            // Also give nearby bots simple starting mobility without overpowering the unarmed player
+            spawnBurst(p.x, p.y, 24, KaosGoldBright, 220f)
+            shockwaves += ShockwaveRing(p.x, p.y, 14f, 120f, 0.45f, 0.45f, KaosElectricCyan)
+            showBanner("هبطت بلا سلاح! اسرع إلى صناديق الأسئلة لتحصل على الأسلحة وORBX!", KaosGoldBright)
+        }
+    }
+
+    fun reloadPlayerWeapon() {
+        val p = player ?: return
+        if (!p.alive || matchPhase != MatchPhase.PLAYING || activeQuiz != null) return
+        val w = p.activeWeapon
+        if (w.type == WeaponType.UNARMED || w.type.isConsumable || w.type.maxAmmo <= 0) return
+        if (p.reloadTimer > 0f || w.ammo >= w.type.maxAmmo) return
+        val duration = when (w.type) {
+            WeaponType.LEGENDARY_MINIGUN -> 2.1f
+            WeaponType.CLOSE_SHOTGUN, WeaponType.PUMP_SHOTGUN, WeaponType.TACTICAL_SHOTGUN -> 1.45f
+            WeaponType.SILENT_SNIPER, WeaponType.PLASMA_CANNON -> 1.6f
+            else -> 1.05f
+        }
+        p.reloadDuration = duration
+        p.reloadTimer = duration
+        p.burstRemaining = 0
+        SoundEffects.playReloadClick()
+        flashFeedback("جاري إعادة التلقيم...")
     }
 
     private fun updateBot(bot: Combatant, dt: Float) {
@@ -1112,6 +1510,16 @@ class GameEngine {
 
         val weapon = shooter.activeWeapon
         val type = weapon.type
+        if (type == WeaponType.UNARMED) {
+            if (shooter.kind == EntityKind.PLAYER) {
+                flashFeedback("أنت بلا سلاح! افتح صندوق علوم لتحصل على سلاح!")
+                shooter.fireCooldown = 0.45f
+            }
+            return
+        }
+        if (shooter.reloadTimer > 0f) {
+            return
+        }
         if (type.isConsumable) {
             if (shooter.kind == EntityKind.PLAYER) {
                 useConsumableAtSlot(shooter, shooter.activeWeaponIndex)
@@ -1132,6 +1540,7 @@ class GameEngine {
 
     private fun fireSingleShot(shooter: Combatant, weapon: WeaponInstance, consumeCooldown: Boolean) {
         val type = weapon.type
+        if (type == WeaponType.UNARMED) return
         val doubleFire = shooter.doubleFireTimer > 0f
         if (consumeCooldown) {
             val baseCd = 1f / type.fireRate
@@ -1144,11 +1553,12 @@ class GameEngine {
 
         if (type.maxAmmo != -1) {
             if (weapon.ammo <= 0) {
-                weapon.ammo = type.maxAmmo
                 if (shooter.kind == EntityKind.PLAYER) {
-                    floatingTexts += FloatingText(shooter.x, shooter.y - 34f, "إعادة تعبئة!", KaosIceWhite, 0.8f)
+                    reloadPlayerWeapon()
+                } else {
+                    weapon.ammo = type.maxAmmo
+                    shooter.fireCooldown = 0.6f
                 }
-                shooter.fireCooldown = 0.6f
                 shooter.burstRemaining = 0
                 return
             }
@@ -1465,12 +1875,19 @@ class GameEngine {
             showBanner("تضاعفت مكافأة الصندوق! (×2)", KaosGold)
         }
 
-        // Roll weapon or shield drop (Science chests favor legendary weapons & strong shields!)
+        // Roll weapon or shield drop (ORBX Luck Boost greatly boosts Legendary/Mythic odds!)
+        val useLuck = opener.kind == EntityKind.PLAYER && luckBoostActive
+        if (useLuck) {
+            luckBoostActive = false
+            onConsumeLuckBoost?.invoke()
+            flashFeedback("تم تفعيل حظ ORBX! فرصة مضاعفة للأسلحة الأسطورية!")
+        }
         val rareLootPool = listOf(
             WeaponType.LEGENDARY_MINIGUN,
             WeaponType.ELECTRIC_AR,
             WeaponType.FAST_SMG,
             WeaponType.CLOSE_SHOTGUN,
+            WeaponType.BURST_AR,
             WeaponType.LASER_BOW,
             WeaponType.PLASMA_CANNON,
             WeaponType.MYTHIC_SMG,
@@ -1480,14 +1897,16 @@ class GameEngine {
             WeaponType.MEDKIT,
         )
         val pool = when {
-            opener.kind == EntityKind.PLAYER && (guaranteedRare || chest.isSupplyDrop) -> rareLootPool
-            opener.kind == EntityKind.PLAYER -> WeaponType.entries
-            else -> WeaponType.entries.filter { !it.isConsumable }
+            opener.kind == EntityKind.PLAYER && (guaranteedRare || chest.isSupplyDrop || useLuck) -> rareLootPool
+            opener.kind == EntityKind.PLAYER -> WeaponType.entries.filter { it != WeaponType.UNARMED }
+            else -> WeaponType.entries.filter { !it.isConsumable && it != WeaponType.UNARMED }
         }
         val newType = pool[Random.nextInt(pool.size)]
         val roll = Random.nextFloat()
         val rarity = when {
             newType == WeaponType.INFINITY_SHIELD || newType == WeaponType.MYTHIC_SMG -> WeaponRarity.LEGENDARY
+            useLuck && roll < 0.72f -> WeaponRarity.LEGENDARY
+            useLuck -> WeaponRarity.EPIC
             (guaranteedRare || chest.isSupplyDrop) && roll < 0.40f -> WeaponRarity.LEGENDARY
             guaranteedRare || chest.isSupplyDrop -> WeaponRarity.EPIC
             doubled && roll < 0.45f -> WeaponRarity.LEGENDARY
@@ -1499,10 +1918,17 @@ class GameEngine {
         }
         val dropped = WeaponInstance(newType, rarity)
         if (opener.kind == EntityKind.PLAYER) {
-            // Ask player smoothly (non-blocking!) whether to take it or walk away!
-            pendingLootOffer = dropped
-            pendingLootX = chest.x
-            pendingLootY = chest.y
+            if (opener.weapons.isEmpty()) {
+                // First weapon after unarmed landing equips immediately for crisp flow!
+                opener.weapons.add(dropped)
+                opener.activeWeaponIndex = 0
+                flashFeedback("التقطت أول سلاح: ${newType.labelAr} (${rarity.labelAr})!")
+            } else {
+                // Ask player smoothly (non-blocking!) whether to take it or walk away!
+                pendingLootOffer = dropped
+                pendingLootX = chest.x
+                pendingLootY = chest.y
+            }
         } else if (opener.weapons.size < MAX_WEAPON_SLOTS) {
             opener.weapons.add(dropped)
             opener.activeWeaponIndex = opener.weapons.lastIndex
@@ -1519,7 +1945,7 @@ class GameEngine {
         if (opener.kind == EntityKind.PLAYER) {
             floatingTexts += FloatingText(chest.x, chest.y - 36f, "${newType.labelAr} (${rarity.labelAr})", rarity.color, 1.4f, scale = 1.15f)
             // Roll Golden Mythic Skin lucky drop!
-            val skinChance = if (doubled) 0.30f else 0.14f
+            val skinChance = if (doubled || useLuck) 0.30f else 0.14f
             if (!opener.hasGoldenSkin && Random.nextFloat() < skinChance) {
                 opener.hasGoldenSkin = true
                 goldenSkinWonThisMatch = true
@@ -1531,7 +1957,28 @@ class GameEngine {
                 val cardType = SupportCardType.entries[Random.nextInt(SupportCardType.entries.size)]
                 cards[cardType] = (cards[cardType] ?: 0) + 1
             }
+            // Drop rare ORBX coins (hard-capped at 10 per match!)
+            if (guaranteedRare && orbxSpawnedInMap < orbxMaxInMap && Random.nextFloat() < 0.72f) {
+                val dropCount = min(orbxMaxInMap - orbxSpawnedInMap, if (Random.nextFloat() < 0.4f) 2 else 1)
+                if (dropCount > 0) {
+                    grantOrbx(dropCount, chest.x, chest.y - 54f)
+                }
+            }
         }
+    }
+
+    private fun grantOrbx(amount: Int, fxX: Float, fxY: Float, customPrompt: String? = null) {
+        if (amount <= 0) return
+        orbxSpawnedInMap = min(orbxMaxInMap, orbxSpawnedInMap + amount)
+        orbxThisMatch += amount
+        orbxBalance += amount
+        orbxFlashText = customPrompt ?: "+$amount ORBX COLLECTED!"
+        orbxFlashTimer = 2.6f
+        SoundEffects.playOrbxChime()
+        spawnBurst(fxX, fxY, 16, Color(0xFF38BDF8), 210f)
+        spawnBurst(fxX, fxY, 10, Color(0xFFEF4444), 170f)
+        floatingTexts += FloatingText(fxX, fxY, "+$amount ORBX!", Color(0xFF38BDF8), 1.6f, scale = 1.3f)
+        onOrbxEarned?.invoke(amount)
     }
 
     fun tryUseNearestUpgradeBench() {
@@ -1757,6 +2204,21 @@ class GameEngine {
                     flashFeedback("إجابة قريبة! فُتح الصندوق!")
                 } else {
                     flashFeedback("إجابة خاطئة! أعد المحاولة لفتح الصندوق")
+                }
+            }
+
+            QuizPurpose.LOBBY_WARMUP -> {
+                activeQuiz = null
+                if (isCorrect) {
+                    // +5 Shield EVEN ABOVE maxShield (stacks without clamping!)
+                    p.shield += 5f
+                    p.maxShield = max(p.maxShield, p.shield)
+                    lobbyWarmupBonusShield += 5
+                    spawnBurst(p.x, p.y, 16, KaosElectricCyan, 190f)
+                    floatingTexts += FloatingText(p.x, p.y - 44f, "+5 درع إضافي!", KaosElectricCyan, 1.35f, scale = 1.25f)
+                    flashFeedback("أحسنت! +5 درع زائد (الإجمالي: ${p.shield.toInt()})!")
+                } else {
+                    flashFeedback("إجابة غير صحيحة، حاول سؤالاً آخر قبل الإقلاع!")
                 }
             }
         }
@@ -2077,8 +2539,9 @@ class GameEngine {
     private fun activateFocusPower(p: Combatant) {
         p.focusEnergy = 0f
         p.isChargingFocus = false
-        p.xrayTimer = if (p.hasMythicHammer) 12f else 9f
-        p.doubleFireTimer = if (p.hasMythicHammer) 12f else 9f
+        val baseDur = if (p.hasMythicHammer) 12f else 9f
+        p.xrayTimer = baseDur + xrayBonusSec
+        p.doubleFireTimer = baseDur + doubleFireBonusSec
         val isHammerCharged = p.hasMythicHammer
         val swRadius = if (isHammerCharged) 360f else 220f
         val swDmg = if (isHammerCharged) 85f else 38f
@@ -2176,6 +2639,16 @@ class GameEngine {
         if (!matchActive) return
         matchActive = false
         val p = player
+        var victoryOrbx = 0
+        if (isVictory) {
+            victoryOrbx = 10
+            orbxThisMatch += victoryOrbx
+            orbxBalance += victoryOrbx
+            onOrbxEarned?.invoke(victoryOrbx)
+            SoundEffects.playVictoryFanfare()
+            orbxFlashText = "VICTORY! YOU EARNED +10 ORBX"
+            orbxFlashTimer = 4.0f
+        }
         onMatchEnded?.invoke(
             MatchResult(
                 isVictory = isVictory,
@@ -2185,6 +2658,7 @@ class GameEngine {
                 correctAnswers = correctAnswersCount,
                 mythicFused = mythicFusedThisMatch,
                 goldenSkinWonThisMatch = goldenSkinWonThisMatch,
+                orbxEarned = orbxThisMatch,
             )
         )
     }
@@ -2265,6 +2739,27 @@ class GameEngine {
             cameraMode = cameraMode,
             backAccessory = playerBackAccessory,
             difficulty = difficulty,
+            matchPhase = matchPhase,
+            lobbyCountdown = lobbyCountdown,
+            lobbyWarmupBonusShield = lobbyWarmupBonusShield,
+            aircraftTimeRemaining = aircraftTimeRemaining,
+            altitudeMeters = altitudeMeters,
+            parachuteDeployed = parachuteDeployed,
+            parachuteHeld = parachuteHeld,
+            isReloading = (p?.reloadTimer ?: 0f) > 0f,
+            reloadProgress = if (p != null && p.reloadTimer > 0f && p.reloadDuration > 0f) {
+                (1f - p.reloadTimer / p.reloadDuration).coerceIn(0f, 1f)
+            } else 0f,
+            activeAmmoMax = p?.activeWeapon?.type?.maxAmmo ?: -1,
+            isUnarmed = p?.activeWeapon?.type == WeaponType.UNARMED,
+            orbxBalance = orbxBalance,
+            orbxThisMatch = orbxThisMatch,
+            orbxSpawnedInMap = orbxSpawnedInMap,
+            orbxMaxInMap = orbxMaxInMap,
+            orbxFlashText = orbxFlashText,
+            luckBoostActive = luckBoostActive,
+            equippedSkin = equippedSkin,
+            sibertronLine = sibertronLine,
         )
     }
 }

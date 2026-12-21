@@ -521,6 +521,68 @@ fun ArenaCanvas(
                 )
             }
 
+            // 11c. Sibertron cartoon robot plane flying straight across the arena!
+            if (engine.matchPhase == com.example.model.MatchPhase.AIRCRAFT_DROP) {
+                val px = engine.aircraftX
+                val py = engine.aircraftY
+                val deg = (engine.aircraftAngle * 180.0 / PI).toFloat()
+                rotate(degrees = deg, pivot = Offset(px, py)) {
+                    // Shadow on terrain
+                    drawOval(
+                        color = Color(0x44000000),
+                        topLeft = Offset(px - 70f, py + 58f),
+                        size = Size(140f, 38f),
+                    )
+                    // Swept wings
+                    val wings = Path().apply {
+                        moveTo(px + 20f, py)
+                        lineTo(px - 36f, py - 92f)
+                        lineTo(px - 62f, py - 86f)
+                        lineTo(px - 22f, py)
+                        lineTo(px - 62f, py + 86f)
+                        lineTo(px - 36f, py + 92f)
+                        close()
+                    }
+                    drawPath(wings, Color(0xFF0284C7))
+                    drawPath(wings, KaosElectricCyan, style = Stroke(width = 3f))
+                    // Fuselage
+                    drawRoundRect(
+                        color = Color(0xFFE2E8F0),
+                        topLeft = Offset(px - 72f, py - 24f),
+                        size = Size(144f, 48f),
+                        cornerRadius = CornerRadius(24f, 24f),
+                    )
+                    // Cartoon robot face visor
+                    drawRoundRect(
+                        color = Color(0xFF0F172A),
+                        topLeft = Offset(px + 22f, py - 15f),
+                        size = Size(28f, 30f),
+                        cornerRadius = CornerRadius(8f, 8f),
+                    )
+                    drawCircle(KaosDangerRed, 4.5f, Offset(px + 36f, py - 6f))
+                    drawCircle(KaosDangerRed, 4.5f, Offset(px + 36f, py + 6f))
+                    // Flame thruster
+                    drawCircle(Color(0xFFF59E0B), 16f, Offset(px - 78f, py))
+                }
+            }
+
+            // 11d. Parachute canopy when skydiving
+            if (engine.matchPhase == com.example.model.MatchPhase.SKYDIVING && engine.parachuteDeployed && engine.parachuteHeld) {
+                engine.player?.let { p ->
+                    drawOval(
+                        color = KaosElectricCyan.copy(alpha = 0.85f),
+                        topLeft = Offset(p.x - 52f, p.y - 34f),
+                        size = Size(104f, 68f),
+                    )
+                    drawOval(
+                        color = Color.White,
+                        topLeft = Offset(p.x - 52f, p.y - 34f),
+                        size = Size(104f, 68f),
+                        style = Stroke(width = 3f),
+                    )
+                }
+            }
+
             // 11c. Weapon-Specific ADS Reticles & Clutch Pistol Laser Beam!
             engine.player?.takeIf { it.alive }?.let { p ->
                 drawWeaponAimingVisuals(p, engine)

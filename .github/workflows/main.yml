@@ -9,12 +9,17 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Fix Gradle & Generate Keystore
+      - name: Restore Registered Debug Keystore & Verify Firebase Config
         run: |
-          sed -i '/foojay-resolver-convention/d' settings.gradle* || true
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          mkdir -p app/src/main/res/values
-          echo '<?xml version="1.0" encoding="utf-8"?><resources><string name="default_web_client_id" translatable="false">dummy_client_id</string></resources>' > app/src/main/res/values/firebase_dummy.xml
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:"
+          else
+            echo "ERROR: debug.keystore.base64 is missing; Google Sign-In requires the registered debug keystore." >&2
+            exit 1
+          fi
+          rm -f app/src/main/res/values/firebase_dummy.xml
+          test -f app/google-services.json || { echo "ERROR: app/google-services.json is missing." >&2; exit 1; }
       - name: Build APK
         run: |
           chmod +x gradlew

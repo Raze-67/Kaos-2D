@@ -22,8 +22,46 @@ enum class AppScreen {
 
 enum class CameraMode(val labelAr: String) {
     FIRST_PERSON("منظور أول"),
+    THIRD_PERSON("منظور ثالث"),
     TOP_DOWN("منظور علوي"),
 }
+
+enum class MatchPhase(val labelAr: String) {
+    PRE_MATCH_LOBBY("ساحة الإحماء"),
+    AIRCRAFT_DROP("طائرة Sibertron"),
+    SKYDIVING("هبوط بالمظلة"),
+    PLAYING("المعركة"),
+}
+
+enum class KaosSkin(
+    val id: String,
+    val labelAr: String,
+    val descAr: String,
+    val costOrbx: Int,
+    val accentColor: Color,
+    val bodyTint: Color,
+) {
+    DEFAULT("default", "الأساسي", "المظهر الرسمي للبطل", 0, Color(0xFF38BDF8), Color(0xFF1D4ED8)),
+    BLACK_TIGER("black_tiger", "النمر الأسود", "هيبة سوداء مع توهج ذهبي نادر", 15, Color(0xFFFBBF24), Color(0xFF111827)),
+    BLUE_CYBER("blue_cyber", "الأزرق المعدّل", "دروع سيبرانية زرقاء فائقة", 10, Color(0xFF22D3EE), Color(0xFF0284C7)),
+    CRIMSON_BOT("crimson_bot", "البوت القرمزي", "نسخة بوت أحمر معدّل نادرة", 12, Color(0xFFEF4444), Color(0xFF991B1B)),
+}
+
+data class PlayerSettings(
+    val lookSensitivity: Float = 1.0f,
+    val invertLookX: Boolean = false,
+    val invertLookY: Boolean = false,
+    val smoothLook: Boolean = true,
+)
+
+data class OrbxEconomyState(
+    val balance: Int = 3,
+    val luckBoostCharges: Int = 0,
+    val xrayBonusSeconds: Float = 0f,
+    val doubleFireBonusSeconds: Float = 0f,
+    val ownedSkinIds: Set<String> = setOf(KaosSkin.DEFAULT.id),
+    val equippedSkin: KaosSkin = KaosSkin.DEFAULT,
+)
 
 enum class BackAccessory(
     val id: String,
@@ -198,6 +236,7 @@ enum class WeaponType(
     BIG_SHIELD("درع كبير", 0f, 1f, 0f, 0f, 0f, 0, 2, isConsumable = true, shieldRestore = 60f, shortLabelAr = "درع ك"),
     INFINITY_SHIELD("درع إنفينيتي", 0f, 1f, 0f, 0f, 0f, 0, 1, isConsumable = true, shieldRestore = 120f, grantsEnergyShieldSec = 6f, shortLabelAr = "إنفينيتي"),
     MEDKIT("حقيبة إسعاف", 0f, 1f, 0f, 0f, 0f, 0, 2, isConsumable = true, hpRestore = 100f, shortLabelAr = "إسعاف"),
+    UNARMED("بلا سلاح", 0f, 1.0f, 0f, 0f, 0f, 0, -1, shortLabelAr = "فارغ"),
     LASER_BOW("قوس الليزر", 64f, 1.9f, 1250f, 1950f, 0.15f, 1, 14, shortLabelAr = "قوس ليزر"),
     PLASMA_CANNON("مدفع البلازما", 88f, 0.95f, 960f, 780f, 1.0f, 1, 8, isExplosive = true, shortLabelAr = "بلازما"),
 }
@@ -248,6 +287,7 @@ enum class QuizPurpose {
     FREEZE_ENEMY,
     MYTHIC_FUSION,
     CHEST_SCIENCE,
+    LOBBY_WARMUP,
 }
 
 data class ActiveQuiz(
@@ -311,6 +351,9 @@ data class Combatant(
     var dashCooldown: Float = 0f,
     var dashDirX: Float = 1f,
     var dashDirY: Float = 0f,
+    var reloadTimer: Float = 0f,
+    var reloadDuration: Float = 1.2f,
+    var equippedSkin: KaosSkin = KaosSkin.DEFAULT,
     var focusEnergy: Float = 40f,
     var isChargingFocus: Boolean = false,
     var xrayTimer: Float = 0f,
@@ -325,7 +368,7 @@ data class Combatant(
 ) {
     val activeWeapon: WeaponInstance
         get() = weapons.getOrElse(activeWeaponIndex) {
-            WeaponInstance(WeaponType.LAST_BREATH_PISTOL, WeaponRarity.COMMON)
+            WeaponInstance(WeaponType.UNARMED, WeaponRarity.COMMON)
         }
 }
 
@@ -518,6 +561,7 @@ data class MatchResult(
     val correctAnswers: Int,
     val mythicFused: Boolean,
     val goldenSkinWonThisMatch: Boolean,
+    val orbxEarned: Int = 0,
 )
 
 data class GameHudState(
@@ -580,4 +624,23 @@ data class GameHudState(
     val cameraMode: CameraMode = CameraMode.FIRST_PERSON,
     val backAccessory: BackAccessory = BackAccessory.ROYAL_CAPE,
     val difficulty: Difficulty = Difficulty.EASY,
+    val matchPhase: MatchPhase = MatchPhase.PLAYING,
+    val lobbyCountdown: Float = 0f,
+    val lobbyWarmupBonusShield: Int = 0,
+    val aircraftTimeRemaining: Float = 20f,
+    val altitudeMeters: Float = 0f,
+    val parachuteDeployed: Boolean = false,
+    val parachuteHeld: Boolean = false,
+    val isReloading: Boolean = false,
+    val reloadProgress: Float = 0f,
+    val activeAmmoMax: Int = -1,
+    val isUnarmed: Boolean = false,
+    val orbxBalance: Int = 0,
+    val orbxThisMatch: Int = 0,
+    val orbxSpawnedInMap: Int = 0,
+    val orbxMaxInMap: Int = 10,
+    val orbxFlashText: String? = null,
+    val luckBoostActive: Boolean = false,
+    val equippedSkin: KaosSkin = KaosSkin.DEFAULT,
+    val sibertronLine: String = "",
 )

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -76,6 +77,8 @@ fun GameHudOverlay(
     onJump: () -> Unit,
     onToggleCrouch: () -> Unit,
     onToggleCamera: () -> Unit,
+    onOpenSettings: () -> Unit = {},
+    onOpenOrbxShop: () -> Unit = {},
     onExitToLobby: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -171,6 +174,25 @@ fun GameHudOverlay(
                     fontWeight = FontWeight.Bold,
                 )
             }
+            OrbxBadgePill(
+                balance = hud.orbxBalance,
+                onClick = onOpenOrbxShop,
+            )
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xCC071120))
+                    .border(1.dp, KaosElectricCyan.copy(alpha = 0.6f), CircleShape)
+                    .testTag("hud_settings_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = "إعدادات التحكم",
+                    tint = KaosElectricCyan,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
 
         // === TOP CENTER: Global Announcements (Golden Skin / Mythic Hammer / Boss) ===
@@ -242,6 +264,30 @@ fun GameHudOverlay(
                         text = "خارج المنطقة الآمنة! عد للقلعة!",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
+                    )
+                }
+            }
+
+            hud.orbxFlashText?.let { orbxMsg ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                listOf(Color(0xEE7F1D1D), Color(0xEE0369A1)),
+                            ),
+                        )
+                        .border(2.dp, Color(0xFF38BDF8), RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OrbxCoinIcon(size = 20.dp)
+                    Text(
+                        text = orbxMsg,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
                     )
                 }
             }

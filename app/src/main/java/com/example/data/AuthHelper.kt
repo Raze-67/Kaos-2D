@@ -98,17 +98,30 @@ object AuthHelper {
         } catch (e: CancellationException) {
             throw e
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google sign-in cancelled by user", e)
-            GoogleAuthOutcome.Cancelled
+            Log.w(TAG, "Google sign-in cancelled or rejected: ${e.message}", e)
+            val msg = e.message.orEmpty()
+            if (msg.contains("28444") || msg.contains("Developer console", ignoreCase = true) || msg.contains("caller", ignoreCase = true)) {
+                GoogleAuthOutcome.Error("رفضت Google التوقيع الرقمي لهذا الملف (SHA-1 غير مسجّل في Firebase). استخدم نسخة البناء الموقّعة بالمفتاح المسجّل.")
+            } else {
+                GoogleAuthOutcome.Cancelled
+            }
         } catch (e: NoCredentialException) {
             Log.w(TAG, "No Google credential available", e)
             GoogleAuthOutcome.Error("لا يوجد حساب Google مسجّل على الجهاز")
         } catch (e: GetCredentialException) {
-            Log.e(TAG, "CredentialManager error", e)
-            GoogleAuthOutcome.Error("فشل تسجيل الدخول بحساب Google")
+            Log.e(TAG, "CredentialManager error: ${e.type} - ${e.message}", e)
+            val msg = e.message.orEmpty()
+            when {
+                msg.contains("28444") || msg.contains("Developer console", ignoreCase = true) ->
+                    GoogleAuthOutcome.Error("إعداد Google OAuth/SHA-1 لا يطابق هذا الـ APK")
+                msg.contains("network", ignoreCase = true) ->
+                    GoogleAuthOutcome.Error("تأكد من اتصال الإنترنت وحاول مرة أخرى")
+                else ->
+                    GoogleAuthOutcome.Error("تعذر الدخول بحساب Google (${e.type.substringAfterLast('.')})")
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Firebase Google auth error", e)
-            GoogleAuthOutcome.Error("حدث خطأ أثناء الاتصال، حاول مرة أخرى")
+            GoogleAuthOutcome.Error("حدث خطأ أثناء الاتصال بخدمة Google، تأكد من الإنترنت وحاول مجدداً")
         }
     }
 
