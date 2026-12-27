@@ -13,6 +13,7 @@ import com.example.model.Subject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -61,8 +62,8 @@ class PlayerRepository(
         password: String,
     ): AuthResult {
         val id = normalizeIdentifier(identifierRaw)
-        if (id.length < 3) {
-            return AuthResult.Error("أدخل اسم مستخدم أو بريد إلكتروني صحيح (3 أحرف على الأقل)")
+        if (id.length < 3 || (id.contains("@") && !isValidEmail(id))) {
+            return AuthResult.Error("أدخل بريداً إلكترونياً صحيحاً (مثال: name@mail.com)")
         }
         if (password.length < 4) {
             return AuthResult.Error("الرمز السري يجب أن يكون 4 أحرف أو أرقام على الأقل")
@@ -91,6 +92,7 @@ class PlayerRepository(
             put("equipGoldenSkin", false)
             put("selectedHero", HeroClass.SCIENTIST.id)
             put("selectedSubject", Subject.SCIENCE.name)
+            put("selectedSubjects", JSONArray(listOf(Subject.SCIENCE.name)))
             put("selectedSemester", Semester.FIRST.name)
         }
         accounts.put(id, newAcc)
@@ -168,6 +170,7 @@ class PlayerRepository(
                 put("equipGoldenSkin", false)
                 put("selectedHero", HeroClass.SCIENTIST.id)
                 put("selectedSubject", Subject.SCIENCE.name)
+                put("selectedSubjects", JSONArray(listOf(Subject.SCIENCE.name)))
                 put("selectedSemester", Semester.FIRST.name)
             }
         }
@@ -192,10 +195,13 @@ class PlayerRepository(
         subject: Subject,
         semester: Semester,
         equipGolden: Boolean,
+        subjects: Set<Subject> = setOf(subject),
     ) {
+        val safeSubjects = subjects.ifEmpty { setOf(subject) }
         updateActiveAccount { acc ->
             acc.put("selectedHero", hero.id)
-            acc.put("selectedSubject", subject.name)
+            acc.put("selectedSubject", safeSubjects.first().name)
+            acc.put("selectedSubjects", JSONArray(safeSubjects.map { it.name }))
             acc.put("selectedSemester", semester.name)
             acc.put("equipGoldenSkin", equipGolden)
         }
@@ -241,20 +247,36 @@ class PlayerRepository(
         }
     }
 
-    private fun accountJsonToProfile(id: String, json: JSONObject): PlayerProfile = PlayerProfile(
-        identifier = id,
-        name = json.optString("name", id),
-        wins = json.optInt("wins", 0),
-        matchesPlayed = json.optInt("matchesPlayed", 0),
-        unlockedGoldenSkin = json.optBoolean("unlockedGoldenSkin", false),
-        equipGoldenSkin = json.optBoolean("equipGoldenSkin", false),
-        selectedHero = HeroClass.entries.firstOrNull { it.id == json.optString("selectedHero") }
-            ?: HeroClass.SCIENTIST,
-        selectedSubject = Subject.entries.firstOrNull { it.name == json.optString("selectedSubject") }
-            ?: Subject.SCIENCE,
-        selectedSemester = Semester.entries.firstOrNull { it.name == json.optString("selectedSemester") }
-            ?: Semester.FIRST,
-    )
+    private fun accountJsonToProfile(id: String, json: JSONObject): PlayerProfile {
+        val primarySubject = Subject.fromStorage(json.optString("selectedSubject"))
+        val subjectsArr = json.optJSONArray("selectedSubjects")
+        val parsedSubjects = buildSet {
+            if (subjectsArr != null) {
+                for (i in 0 until subjectsArr.length()) {
+                    add(Subject.fromStorage(subjectsArr.optString(i)))
+                }
+            }
+        }.ifEmpty { setOf(primarySubject) }
+        return PlayerProfile(
+            identifier = id,
+            name = json.optString("name", id),
+            wins = json.optInt("wins", 0),
+            matchesPlayed = json.optInt("matchesPlayed", 0),
+            unlockedGoldenSkin = json.optBoolean("unlockedGoldenSkin", false),
+            equipGoldenSkin = json.optBoolean("equipGoldenSkin", false),
+            selectedHero = HeroClass.entries.firstOrNull { it.id == json.optString("selectedHero") }
+                ?: HeroClass.SCIENTIST,
+            selectedSubject = primarySubject,
+            selectedSubjects = parsedSubjects,
+            selectedSemester = Semester.fromStorage(json.optString("selectedSemester")),
+        )
+    }
+
+    private fun isValidEmail(email: String): Boolean {
+        val at = email.indexOf('@')
+        val dot = email.lastIndexOf('.')
+        return at >= 1 && dot > at + 1 && dot < email.length - 1
+    }
 
     private fun normalizeIdentifier(raw: String): String = raw.trim().lowercase()
 

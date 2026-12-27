@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Leaderboard
@@ -60,13 +62,19 @@ import com.example.R
 import com.example.data.CloudUiState
 import com.example.data.LeaderboardEntry
 import com.example.data.LobbyRoom
+import com.example.model.ArenaMap
 import com.example.model.BackAccessory
+import com.example.model.ContrailStyle
 import com.example.model.Difficulty
+import com.example.model.GameMode
+import com.example.model.GliderStyle
 import com.example.model.HeroClass
+import com.example.model.PickaxeStyle
 import com.example.model.PlayerProfile
 import com.example.model.Semester
 import com.example.model.Subject
 import com.example.ui.components.LeaderboardModal
+import com.example.ui.components.LockerModal
 import com.example.ui.components.OnlineLobbiesModal
 import com.example.ui.components.OrbxBadgePill
 import com.example.ui.portraitRes
@@ -89,24 +97,37 @@ fun LobbyScreen(
     onlineError: String?,
     onCreateLobby: (Subject, Semester) -> Unit,
     onJoinLobbyByCode: (String) -> Unit,
-    onJoinLobby: (String) -> Unit,
+    onJoinLobby: (lobbyId: String, enteredCode: String) -> Unit,
     onLeaveLobby: () -> Unit,
     onStartLobbyMatch: () -> Unit,
     onClearOnlineError: () -> Unit,
     onLogout: () -> Unit,
-    onStartBattle: (HeroClass, Subject, Semester, Boolean, Difficulty) -> Unit,
+    onStartBattle: (HeroClass, Subject, Semester, Boolean, Difficulty, Set<Subject>, GameMode, ArenaMap) -> Unit,
     selectedBackAccessory: BackAccessory = BackAccessory.ROYAL_CAPE,
     onSelectBackAccessory: (BackAccessory) -> Unit = {},
     orbxBalance: Int = 0,
     onOpenOrbxShop: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    savedSelectedSubjects: Set<Subject> = profile.selectedSubjects,
+    savedSemester: Semester = profile.selectedSemester,
+    isCloudSignedIn: Boolean = false,
+    lanHostIp: String? = null,
+    onJoinLanByCodeAndIp: (code: String, hostIp: String) -> Unit = { c, _ -> onJoinLobbyByCode(c) },
+    selectedPickaxe: PickaxeStyle = PickaxeStyle.DEFAULT_STEEL,
+    selectedGlider: GliderStyle = GliderStyle.CLASSIC_BLUE,
+    selectedContrail: ContrailStyle = ContrailStyle.LIGHTNING_TRAIL,
+    onSelectPickaxe: (PickaxeStyle) -> Unit = {},
+    onSelectGlider: (GliderStyle) -> Unit = {},
+    onSelectContrail: (ContrailStyle) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showLeaderboard by remember { mutableStateOf(false) }
     var showLobbies by remember { mutableStateOf(false) }
+    var showLocker by remember { mutableStateOf(false) }
 
     BackHandler {
         when {
+            showLocker -> showLocker = false
             showLeaderboard -> showLeaderboard = false
             showLobbies -> showLobbies = false
             else -> onLogout()
@@ -114,12 +135,17 @@ fun LobbyScreen(
     }
 
     var selectedHero by remember(profile.selectedHero) { mutableStateOf(profile.selectedHero) }
-    var selectedSubject by remember(profile.selectedSubject) { mutableStateOf(profile.selectedSubject) }
-    var selectedSemester by remember(profile.selectedSemester) { mutableStateOf(profile.selectedSemester) }
+    var selectedSubjects by remember(savedSelectedSubjects) {
+        mutableStateOf(savedSelectedSubjects.ifEmpty { setOf(profile.selectedSubject) })
+    }
+    var selectedSemester by remember(savedSemester) { mutableStateOf(savedSemester) }
+    val primarySubject = selectedSubjects.firstOrNull() ?: Subject.SCIENCE
     var equipGolden by remember(profile.equipGoldenSkin, profile.unlockedGoldenSkin) {
         mutableStateOf(profile.unlockedGoldenSkin && profile.equipGoldenSkin)
     }
     var selectedDifficulty by remember { mutableStateOf(Difficulty.EASY) }
+    var selectedGameMode by remember { mutableStateOf(GameMode.BATTLE_ROYALE) }
+    var selectedArenaMap by remember { mutableStateOf(ArenaMap.SYMMETRIC_TOWN) }
     var chosenAccessory by remember(selectedBackAccessory) { mutableStateOf(selectedBackAccessory) }
 
     val openRoomsCount = (waitingLobbiesState as? CloudUiState.Success)?.data?.size ?: 0
@@ -178,9 +204,13 @@ fun LobbyScreen(
                             color = Color.White,
                         )
                         Text(
-                            text = "حساب Google متصل • سحابي • 10 لاعبين",
+                            text = if (isCloudSignedIn) {
+                                "حساب Google متصل • غرف أونلاين برمز • 10 لاعبين"
+                            } else {
+                                "حساب محلي • غرف Wi-Fi برمز بدون Google"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = KaosElectricCyan,
+                            color = if (isCloudSignedIn) KaosElectricCyan else KaosGoldBright,
                         )
                     }
                 }
@@ -189,6 +219,26 @@ fun LobbyScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // Locker (الخزانة) Pill — Pickaxes, Gliders & Hand Contrails!
+                    Row(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(KaosNavy)
+                            .border(1.5.dp, Color(0xFFEC4899), RoundedCornerShape(50))
+                            .clickable { showLocker = true }
+                            .padding(horizontal = 12.dp)
+                            .testTag("open_locker_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Rounded.Construction, contentDescription = "الخزانة", tint = Color(0xFFF472B6), modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "الخزانة",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFFF472B6),
+                        )
+                    }
                     // Online Lobbies Pill
                     Row(
                         modifier = Modifier
@@ -355,65 +405,180 @@ fun LobbyScreen(
                     }
                 }
 
-                // Subjects & Semesters row
+                // Subject Count Presets & 2-Semester Switcher
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LazyRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        items(Subject.entries) { subj ->
-                            val selected = subj == selectedSubject
+                        Text(
+                            text = "المواد (${selectedSubjects.size}/${Subject.entries.size}):",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = KaosElectricCyan,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        val countPresets = listOf(1 to "مادة", 3 to "3 مواد", 5 to "5 مواد", Subject.entries.size to "الكل")
+                        countPresets.forEach { (count, label) ->
+                            val isActive = selectedSubjects.size == count
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) subj.accentColor else KaosNavyDeep.copy(alpha = 0.88f))
-                                    .border(1.dp, if (selected) Color.White else subj.accentColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                                    .clickable { selectedSubject = subj }
-                                    .padding(horizontal = 13.dp, vertical = 12.dp)
-                                    .testTag("subject_${subj.name.lowercase()}"),
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isActive) KaosElectricCyan else KaosNavyDeep.copy(alpha = 0.88f))
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isActive) Color.White else KaosElectricCyan.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable {
+                                        selectedSubjects = if (count >= Subject.entries.size) {
+                                            Subject.entries.toSet()
+                                        } else {
+                                            val kept = selectedSubjects.take(count).toMutableSet()
+                                            for (s in Subject.entries) {
+                                                if (kept.size >= count) break
+                                                kept.add(s)
+                                            }
+                                            kept
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("subject_count_$count"),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = subj.labelAr,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) KaosNavyDeep else Color.White,
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isActive) KaosNavyDeep else Color.White,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Semester.entries.forEach { sem ->
                             val selected = sem == selectedSemester
                             Box(
                                 modifier = Modifier
+                                    .height(48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (selected) KaosRoyalBlue else KaosNavyDeep.copy(alpha = 0.88f))
-                                    .border(1.dp, if (selected) KaosElectricCyan else Color(0x44FFFFFF), RoundedCornerShape(12.dp))
+                                    .border(1.5.dp, if (selected) KaosElectricCyan else Color(0x44FFFFFF), RoundedCornerShape(12.dp))
                                     .clickable { selectedSemester = sem }
-                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                                    .padding(horizontal = 12.dp)
                                     .testTag("semester_${sem.name.lowercase()}"),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = sem.labelAr,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) KaosGoldBright else Color.White,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
                         }
                     }
                 }
+
+                // Multi-Select 8 Subject Chips
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(Subject.entries) { subj ->
+                        val selected = subj in selectedSubjects
+                        Row(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) subj.accentColor else KaosNavyDeep.copy(alpha = 0.88f))
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) Color.White else subj.accentColor.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable {
+                                    selectedSubjects = if (selected) {
+                                        if (selectedSubjects.size > 1) selectedSubjects - subj else selectedSubjects
+                                    } else {
+                                        selectedSubjects + subj
+                                    }
+                                }
+                                .padding(horizontal = 12.dp)
+                                .testTag("subject_${subj.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = KaosNavyDeep,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = subj.labelAr,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) KaosNavyDeep else Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
             }
 
-            // Difficulty Level + Back Accessory row (compact for landscape)
+            // Game Mode + Difficulty Level + Back Accessory row (compact for landscape)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = "الطور:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = KaosElectricCyan,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    GameMode.entries.forEach { mode ->
+                        val active = mode == selectedGameMode
+                        val modeAccent = if (mode == GameMode.TEAM_ARENA) Color(0xFF38BDF8) else KaosGoldBright
+                        val modeLabel = if (mode == GameMode.TEAM_ARENA) "فريق ضد فريق (مقفلة)" else "باتل رويال"
+                        Box(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) modeAccent else KaosNavyDeep.copy(alpha = 0.88f))
+                                .border(
+                                    width = if (active) 2.5.dp else 1.dp,
+                                    color = if (active) Color.White else modeAccent.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable { selectedGameMode = mode }
+                                .padding(horizontal = 11.dp)
+                                .testTag("gamemode_${mode.name.lowercase()}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = modeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (active) KaosNavyDeep else Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -494,6 +659,52 @@ fun LobbyScreen(
                 }
             }
 
+            // Team Arena 4-Map Selector Strip (shown only when TEAM_ARENA mode is selected)
+            if (selectedGameMode == GameMode.TEAM_ARENA) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "الحلبة:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = KaosGoldBright,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        items(ArenaMap.entries) { mapItem ->
+                            val isChosen = mapItem == selectedArenaMap
+                            Box(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isChosen) mapItem.accentColor else KaosNavyDeep.copy(alpha = 0.9f))
+                                    .border(
+                                        width = if (isChosen) 2.5.dp else 1.2.dp,
+                                        color = if (isChosen) Color.White else mapItem.accentColor.copy(alpha = 0.7f),
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable { selectedArenaMap = mapItem }
+                                    .padding(horizontal = 12.dp)
+                                    .testTag("arena_map_${mapItem.id}"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = mapItem.labelAr,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isChosen) KaosNavyDeep else Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Bottom Start Battle Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -507,18 +718,28 @@ fun LobbyScreen(
                 ) {
                     Icon(Icons.Rounded.Groups, contentDescription = null, tint = KaosElectricCyan, modifier = Modifier.size(20.dp))
                     val roomHint = if (activeLobby != null) " • غرفة ${activeLobby.code}" else ""
+                    val subjectsSummary = when {
+                        selectedSubjects.size == Subject.entries.size -> "كل المواد (8)"
+                        selectedSubjects.size <= 2 -> selectedSubjects.joinToString(" + ") { it.labelAr }
+                        else -> "${selectedSubjects.size} مواد مختارة"
+                    }
+                    val modeDesc = if (selectedGameMode == GameMode.TEAM_ARENA) {
+                        "${selectedArenaMap.labelAr} (5×5) • بدون صناديق • +20 ORBX لكل سؤال"
+                    } else {
+                        "باتل رويال • قفز بالمظلة من الطائرة"
+                    }
                     Column {
                         Text(
-                            text = "${selectedHero.titleAr} • ${selectedSubject.labelAr} • ${selectedDifficulty.labelAr}$roomHint",
+                            text = "${selectedHero.titleAr} • $subjectsSummary • ${selectedSemester.labelAr}$roomHint",
                             style = MaterialTheme.typography.titleMedium,
                             color = KaosIceWhite,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = selectedDifficulty.descAr,
+                            text = "$modeDesc • ${selectedDifficulty.labelAr}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = selectedDifficulty.accentColor,
+                            color = if (selectedGameMode == GameMode.TEAM_ARENA) selectedArenaMap.accentColor else selectedDifficulty.accentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -526,10 +747,21 @@ fun LobbyScreen(
                 }
 
                 Button(
-                    onClick = { onStartBattle(selectedHero, selectedSubject, selectedSemester, equipGolden, selectedDifficulty) },
+                    onClick = {
+                        onStartBattle(
+                            selectedHero,
+                            primarySubject,
+                            selectedSemester,
+                            equipGolden,
+                            selectedDifficulty,
+                            selectedSubjects,
+                            selectedGameMode,
+                            selectedArenaMap,
+                        )
+                    },
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = KaosGold,
+                        containerColor = if (selectedGameMode == GameMode.TEAM_ARENA) KaosElectricCyan else KaosGold,
                         contentColor = KaosNavyDeep,
                     ),
                     modifier = Modifier
@@ -539,7 +771,7 @@ fun LobbyScreen(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
                     Text(
-                        text = "بدء المعركة",
+                        text = if (selectedGameMode == GameMode.TEAM_ARENA) "ابدأ تحدي الفرق" else "بدء المعركة",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -561,15 +793,29 @@ fun LobbyScreen(
                 currentUid = currentUid,
                 actionError = onlineError,
                 isBusy = onlineBusy,
-                selectedSubject = selectedSubject,
+                selectedSubject = primarySubject,
                 selectedSemester = selectedSemester,
-                onCreateLobby = { onCreateLobby(selectedSubject, selectedSemester) },
+                onCreateLobby = { onCreateLobby(primarySubject, selectedSemester) },
                 onJoinLobbyByCode = onJoinLobbyByCode,
                 onJoinLobby = onJoinLobby,
                 onLeaveLobby = onLeaveLobby,
                 onStartLobbyMatch = onStartLobbyMatch,
                 onClearError = onClearOnlineError,
                 onDismiss = { showLobbies = false },
+                isCloudSignedIn = isCloudSignedIn,
+                lanHostIp = lanHostIp,
+                onJoinLanByCodeAndIp = onJoinLanByCodeAndIp,
+            )
+        }
+        if (showLocker) {
+            LockerModal(
+                selectedPickaxe = selectedPickaxe,
+                selectedGlider = selectedGlider,
+                selectedContrail = selectedContrail,
+                onSelectPickaxe = onSelectPickaxe,
+                onSelectGlider = onSelectGlider,
+                onSelectContrail = onSelectContrail,
+                onDismiss = { showLocker = false },
             )
         }
     }

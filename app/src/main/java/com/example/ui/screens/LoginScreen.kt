@@ -75,8 +75,9 @@ import com.example.ui.theme.KaosNavyDeep
 import com.example.ui.theme.KaosRoyalBlue
 
 private enum class LoginOption {
+    EMAIL_PASSCODE,
     QUICK_GUEST,
-    EMAIL_GOOGLE,
+    GOOGLE_CLOUD,
 }
 
 @Composable
@@ -86,22 +87,26 @@ fun LoginScreen(
     authError: String?,
     onGoogleSignIn: () -> Unit,
     onQuickGuestEnter: (name: String) -> Unit,
-    onLocalLogin: (name: String, passcode: String) -> Unit,
-    onLocalRegister: (name: String, passcode: String) -> Unit,
+    onLocalLogin: (email: String, passcode: String) -> Unit,
+    onLocalRegister: (email: String, name: String, passcode: String) -> Unit,
     onResumeLocal: () -> Unit,
     onClearError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var option by remember { mutableStateOf(LoginOption.EMAIL_GOOGLE) }
-    var usePasscode by remember { mutableStateOf(false) }
+    var option by remember { mutableStateOf(LoginOption.EMAIL_PASSCODE) }
     var isRegisterMode by remember(savedLocalProfile.identifier) {
         mutableStateOf(savedLocalProfile.identifier.isBlank())
+    }
+    var emailInput by remember(savedLocalProfile.identifier) {
+        mutableStateOf(if (savedLocalProfile.identifier.contains("@")) savedLocalProfile.identifier else "")
     }
     var nameInput by remember(savedLocalProfile.identifier) {
         mutableStateOf(savedLocalProfile.name)
     }
     var codeInput by remember { mutableStateOf("") }
     var codeVisible by remember { mutableStateOf(false) }
+    var inlineError by remember { mutableStateOf<String?>(null) }
+    val shownError = inlineError ?: authError
 
     Box(modifier = modifier.fillMaxSize()) {
         Image(
@@ -195,7 +200,7 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Two Main Options Switcher
+                // Three Options Switcher: Email+Passcode (default), Quick Guest, Google Cloud
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -205,43 +210,57 @@ fun LoginScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     OptionTab(
-                        text = "دخول سريع",
-                        icon = Icons.Rounded.Person,
-                        selected = option == LoginOption.QUICK_GUEST,
-                        testTag = "option_quick_guest",
-                        modifier = Modifier.weight(1f),
+                        text = "إيميل ورمز",
+                        icon = Icons.Rounded.Email,
+                        selected = option == LoginOption.EMAIL_PASSCODE,
+                        testTag = "option_email_passcode",
+                        modifier = Modifier.weight(1.1f),
                         onClick = {
-                            option = LoginOption.QUICK_GUEST
+                            option = LoginOption.EMAIL_PASSCODE
+                            inlineError = null
                             onClearError()
                         },
                     )
                     OptionTab(
-                        text = "أونلاين (Google)",
-                        icon = Icons.Rounded.Email,
-                        selected = option == LoginOption.EMAIL_GOOGLE,
-                        testTag = "option_email_google",
-                        modifier = Modifier.weight(1f),
+                        text = "سريع",
+                        icon = Icons.Rounded.Person,
+                        selected = option == LoginOption.QUICK_GUEST,
+                        testTag = "option_quick_guest",
+                        modifier = Modifier.weight(0.85f),
                         onClick = {
-                            option = LoginOption.EMAIL_GOOGLE
+                            option = LoginOption.QUICK_GUEST
+                            inlineError = null
+                            onClearError()
+                        },
+                    )
+                    OptionTab(
+                        text = "Google",
+                        icon = Icons.Rounded.AccountCircle,
+                        selected = option == LoginOption.GOOGLE_CLOUD,
+                        testTag = "option_email_google",
+                        modifier = Modifier.weight(0.95f),
+                        onClick = {
+                            option = LoginOption.GOOGLE_CLOUD
+                            inlineError = null
                             onClearError()
                         },
                     )
                 }
 
-                if (option == LoginOption.QUICK_GUEST) {
-                    if (usePasscode) {
-                        // Login / Register sub-toggle
+                when (option) {
+                    LoginOption.EMAIL_PASSCODE -> {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             SubModeChip(
-                                text = "حساب جديد",
+                                text = "تسجيل حساب",
                                 selected = isRegisterMode,
                                 modifier = Modifier.weight(1f),
                                 testTag = "tab_register",
                                 onClick = {
                                     isRegisterMode = true
+                                    inlineError = null
                                     onClearError()
                                 },
                             )
@@ -252,40 +271,69 @@ fun LoginScreen(
                                 testTag = "tab_login",
                                 onClick = {
                                     isRegisterMode = false
+                                    inlineError = null
                                     onClearError()
                                 },
                             )
                         }
-                    }
 
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = {
-                            nameInput = it.take(20)
-                            onClearError()
-                        },
-                        label = { Text(if (usePasscode) "اسم اللاعب" else "اكتب اسمك فقط") },
-                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = KaosElectricCyan) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = KaosElectricCyan,
-                            unfocusedBorderColor = KaosRoyalBlue,
-                            focusedLabelColor = KaosElectricCyan,
-                            cursorColor = KaosElectricCyan,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("local_name_input"),
-                    )
+                        OutlinedTextField(
+                            value = emailInput,
+                            onValueChange = {
+                                emailInput = it.take(64)
+                                inlineError = null
+                                onClearError()
+                            },
+                            label = { Text("البريد الإلكتروني (Email)") },
+                            placeholder = { Text("name@example.com") },
+                            leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null, tint = KaosElectricCyan) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = KaosElectricCyan,
+                                unfocusedBorderColor = KaosRoyalBlue,
+                                focusedLabelColor = KaosElectricCyan,
+                                cursorColor = KaosElectricCyan,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("local_email_input"),
+                        )
 
-                    if (usePasscode) {
+                        if (isRegisterMode) {
+                            OutlinedTextField(
+                                value = nameInput,
+                                onValueChange = {
+                                    nameInput = it.take(20)
+                                    inlineError = null
+                                    onClearError()
+                                },
+                                label = { Text("اسم اللاعب (اختياري)") },
+                                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = KaosElectricCyan) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = KaosElectricCyan,
+                                    unfocusedBorderColor = KaosRoyalBlue,
+                                    focusedLabelColor = KaosElectricCyan,
+                                    cursorColor = KaosElectricCyan,
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("local_name_input"),
+                            )
+                        }
+
                         OutlinedTextField(
                             value = codeInput,
                             onValueChange = {
-                                codeInput = it.take(20)
+                                codeInput = it.take(24)
+                                inlineError = null
                                 onClearError()
                             },
                             label = { Text("الرمز السري") },
@@ -315,7 +363,90 @@ fun LoginScreen(
                                 .fillMaxWidth()
                                 .testTag("local_code_input"),
                         )
-                    } else {
+
+                        Text(
+                            text = "حساب محلي محفوظ على الجهاز بالإيميل والرمز. للغرف الجماعية أونلاين استخدم تبويب Google.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KaosIceWhite.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        if (shownError != null) {
+                            Text(
+                                text = shownError,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KaosDangerRed,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val trimmedEmail = emailInput.trim()
+                                val atIdx = trimmedEmail.indexOf('@')
+                                val dotIdx = trimmedEmail.lastIndexOf('.')
+                                val looksLikeEmail = atIdx >= 1 && dotIdx > atIdx + 1 && dotIdx < trimmedEmail.length - 1
+                                if (!looksLikeEmail) {
+                                    inlineError = "أدخل بريداً إلكترونياً صحيحاً (مثال: name@mail.com)"
+                                    return@Button
+                                }
+                                if (codeInput.length < 4) {
+                                    inlineError = "الرمز السري يجب أن يكون 4 أحرف أو أرقام على الأقل"
+                                    return@Button
+                                }
+                                if (isRegisterMode) {
+                                    onLocalRegister(trimmedEmail, nameInput, codeInput)
+                                } else {
+                                    onLocalLogin(trimmedEmail, codeInput)
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KaosGold,
+                                contentColor = KaosNavyDeep,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("local_submit_button"),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isRegisterMode) "تسجيل الحساب واللعب" else "دخول بالإيميل والرمز",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    LoginOption.QUICK_GUEST -> {
+                        OutlinedTextField(
+                            value = nameInput,
+                            onValueChange = {
+                                nameInput = it.take(20)
+                                inlineError = null
+                                onClearError()
+                            },
+                            label = { Text("اكتب اسمك فقط") },
+                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = KaosElectricCyan) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = KaosElectricCyan,
+                                unfocusedBorderColor = KaosRoyalBlue,
+                                focusedLabelColor = KaosElectricCyan,
+                                cursorColor = KaosElectricCyan,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("quick_guest_name_input"),
+                        )
+
                         Text(
                             text = "يحصل حسابك على معرّف فريد تلقائياً للعب الفوري. الغرف الجماعية أونلاين تتطلب Google.",
                             style = MaterialTheme.typography.labelSmall,
@@ -323,122 +454,91 @@ fun LoginScreen(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                    }
 
-                    if (authError != null) {
-                        Text(
-                            text = authError,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = KaosDangerRed,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            if (!usePasscode) {
-                                onQuickGuestEnter(nameInput)
-                            } else if (isRegisterMode) {
-                                onLocalRegister(nameInput, codeInput)
-                            } else {
-                                onLocalLogin(nameInput, codeInput)
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = KaosGold,
-                            contentColor = KaosNavyDeep,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("local_submit_button"),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = when {
-                                !usePasscode -> "ابدأ اللعب فوراً"
-                                isRegisterMode -> "إنشاء حساب واللعب"
-                                else -> "دخول واللعب"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                usePasscode = !usePasscode
-                                onClearError()
-                            }
-                            .testTag("toggle_passcode_mode"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (usePasscode) "رجوع للدخول السريع بالاسم فقط" else "أو دخول / تسجيل باسم ورمز",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = KaosElectricCyan,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                } else {
-                    // Email / Google Sign-In option
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        OnlineFeatureRow(Icons.Rounded.CloudDone, "حفظ انتصاراتك والسكن الذهبي في السحابة")
-                        OnlineFeatureRow(Icons.Rounded.EmojiEvents, "لوحة متصدرين عالمية مباشرة")
-                        OnlineFeatureRow(Icons.Rounded.Groups, "غرف لعب مشتركة مع الأصدقاء برمز")
-                    }
-
-                    if (authError != null) {
-                        Text(
-                            text = authError,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = KaosDangerRed,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    Button(
-                        onClick = onGoogleSignIn,
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = KaosGold,
-                            contentColor = KaosNavyDeep,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("google_sign_in_button"),
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = KaosNavyDeep,
-                                strokeWidth = 2.5.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("جاري تسجيل الدخول...", fontWeight = FontWeight.Bold)
-                        } else {
-                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(8.dp))
+                        if (shownError != null) {
                             Text(
-                                text = "الدخول بالإيميل (Google)",
+                                text = shownError,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KaosDangerRed,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Button(
+                            onClick = { onQuickGuestEnter(nameInput) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KaosGold,
+                                contentColor = KaosNavyDeep,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("quick_guest_submit_button"),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "ابدأ اللعب فوراً",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
+                        }
+                    }
+
+                    LoginOption.GOOGLE_CLOUD -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            OnlineFeatureRow(Icons.Rounded.CloudDone, "حفظ انتصاراتك والسكن الذهبي في السحابة")
+                            OnlineFeatureRow(Icons.Rounded.EmojiEvents, "لوحة متصدرين عالمية مباشرة")
+                            OnlineFeatureRow(Icons.Rounded.Groups, "غرف لعب مشتركة مع الأصدقاء برمز")
+                        }
+
+                        if (shownError != null) {
+                            Text(
+                                text = shownError,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KaosDangerRed,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Button(
+                            onClick = onGoogleSignIn,
+                            enabled = !isLoading,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KaosGold,
+                                contentColor = KaosNavyDeep,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("google_sign_in_button"),
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = KaosNavyDeep,
+                                    strokeWidth = 2.5.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("جاري تسجيل الدخول...", fontWeight = FontWeight.Bold)
+                            } else {
+                                Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "الدخول بحساب Google (أونلاين)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
@@ -492,7 +592,7 @@ private fun SubModeChip(
 ) {
     Box(
         modifier = modifier
-            .height(40.dp)
+            .height(48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) KaosElectricCyan.copy(alpha = 0.22f) else Color.Transparent)
             .border(

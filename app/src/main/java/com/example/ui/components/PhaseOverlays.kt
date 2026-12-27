@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -125,6 +126,7 @@ fun WarmupLobbyOverlay(
 fun SibertronAircraftOverlay(
     hud: GameHudState,
     onJump: () -> Unit,
+    onToggleView: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -173,20 +175,38 @@ fun SibertronAircraftOverlay(
             trackColor = Color(0x660F172A),
         )
 
-        Button(
-            onClick = onJump,
-            modifier = Modifier
-                .heightIn(min = 52.dp)
-                .testTag("aircraft_jump_button"),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Text(
-                text = "اقفز من الطائرة الآن!",
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onJump,
+                modifier = Modifier
+                    .heightIn(min = 52.dp)
+                    .testTag("aircraft_jump_button"),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text(
+                    text = "اقفز من الطائرة الآن!",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+            Button(
+                onClick = onToggleView,
+                modifier = Modifier
+                    .heightIn(min = 52.dp)
+                    .testTag("aircraft_toggle_view_button"),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xE00F172A)),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Icon(Icons.Rounded.Visibility, contentDescription = null, tint = KaosElectricCyan)
+                Text(
+                    text = if (hud.isSkydivingTopView) "  من داخل الشخصية" else "  منظور من الأعلى",
+                    color = KaosElectricCyan,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }
@@ -195,6 +215,7 @@ fun SibertronAircraftOverlay(
 fun ParachuteOverlay(
     hud: GameHudState,
     onToggleParachute: () -> Unit,
+    onToggleView: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isFreefallDamage = hud.parachuteDeployed && !hud.parachuteHeld
@@ -238,33 +259,59 @@ fun ParachuteOverlay(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                 )
+
+                Text(
+                    text = "حرّك عصا الحركة للنزول بأي اتجاه",
+                    color = KaosGoldBright,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
 
-        Button(
-            onClick = onToggleParachute,
-            modifier = Modifier
-                .heightIn(min = 50.dp)
-                .testTag("toggle_parachute_button"),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = when {
-                    !hud.parachuteDeployed -> KaosElectricCyan
-                    hud.parachuteHeld -> Color(0xFFEF4444)
-                    else -> Color(0xFF22C55E)
-                },
-            ),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Text(
-                text = when {
-                    !hud.parachuteDeployed -> "فتح المظلة الآن"
-                    hud.parachuteHeld -> "إفلات المظلة (سقوط حر)"
-                    else -> "التمسك بالمظلة فوراً!"
-                },
-                color = Color.White,
-                fontWeight = FontWeight.Black,
-                fontSize = 14.sp,
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onToggleParachute,
+                modifier = Modifier
+                    .heightIn(min = 50.dp)
+                    .testTag("toggle_parachute_button"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = when {
+                        !hud.parachuteDeployed -> KaosElectricCyan
+                        hud.parachuteHeld -> Color(0xFFEF4444)
+                        else -> Color(0xFF22C55E)
+                    },
+                ),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text(
+                    text = when {
+                        !hud.parachuteDeployed -> "فتح المظلة الآن"
+                        hud.parachuteHeld -> "إفلات المظلة (سقوط حر)"
+                        else -> "التمسك بالمظلة فوراً!"
+                    },
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 14.sp,
+                )
+            }
+
+            Button(
+                onClick = onToggleView,
+                modifier = Modifier
+                    .heightIn(min = 50.dp)
+                    .testTag("skydiving_toggle_view_button"),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xE00F172A)),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(Icons.Rounded.Visibility, contentDescription = null, tint = KaosElectricCyan)
+                Text(
+                    text = if (hud.isSkydivingTopView) "  من داخل الشخصية" else "  منظور من الأعلى",
+                    color = KaosElectricCyan,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                )
+            }
         }
     }
 }

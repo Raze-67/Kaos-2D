@@ -4,10 +4,12 @@ import androidx.compose.ui.graphics.Color
 import com.example.audio.SoundEffects
 import com.example.data.QuestionBank
 import com.example.model.ActiveQuiz
+import com.example.model.ArenaMap
 import com.example.model.BackAccessory
 import com.example.model.BannerMessage
 import com.example.model.CameraMode
 import com.example.model.Combatant
+import com.example.model.ContrailStyle
 import com.example.model.Difficulty
 import com.example.model.DroppedHammer
 import com.example.model.EnergyTower
@@ -15,6 +17,8 @@ import com.example.model.EntityKind
 import com.example.model.FireworkBurst
 import com.example.model.FloatingText
 import com.example.model.GameHudState
+import com.example.model.GameMode
+import com.example.model.GliderStyle
 import com.example.model.HeroClass
 import com.example.model.KaosSkin
 import com.example.model.LightningBolt
@@ -26,6 +30,7 @@ import com.example.model.MatchPhase
 import com.example.model.MatchResult
 import com.example.model.MinigunPickup
 import com.example.model.Particle
+import com.example.model.PickaxeStyle
 import com.example.model.PlacedMine
 import com.example.model.PlayerSettings
 import com.example.model.Projectile
@@ -36,6 +41,7 @@ import com.example.model.ShockwaveRing
 import com.example.model.Semester
 import com.example.model.Subject
 import com.example.model.SupportCardType
+import com.example.model.TeamId
 import com.example.model.UpgradeBench
 import com.example.model.WallRect
 import com.example.model.WeaponInstance
@@ -76,6 +82,13 @@ class GameEngine {
         // Central painted landmark rect inside the massive 5x world
         const val CORE_MAP_OFFSET = 1600f
         const val CORE_MAP_SIZE = 2600f
+        // Sealed Enclosed Indoor Arena bounds for Team vs Team mode
+        const val ARENA_LEFT = 1900f
+        const val ARENA_RIGHT = 3900f
+        const val ARENA_TOP = 2200f
+        const val ARENA_BOTTOM = 3600f
+        const val ARENA_CENTER_X = (ARENA_LEFT + ARENA_RIGHT) * 0.5f
+        const val ARENA_CENTER_Y = (ARENA_TOP + ARENA_BOTTOM) * 0.5f
     }
 
     // World entities
@@ -97,7 +110,15 @@ class GameEngine {
 
     // Match config & state
     var playerId = "player"
+    var gameMode: GameMode = GameMode.BATTLE_ROYALE
+    var arenaMap: ArenaMap = ArenaMap.SYMMETRIC_TOWN
+    var blueScore = 0
+    var redScore = 0
+    val teamTargetScore = 20
+    var teamMatchTimeRemaining = 180f
+    var isSkydivingTopView = true
     var subject: Subject = Subject.SCIENCE
+    var selectedSubjects: Set<Subject> = setOf(Subject.SCIENCE)
     var semester: Semester = Semester.FIRST
     var difficulty: Difficulty = Difficulty.EASY
     var matchActive = false
@@ -113,6 +134,32 @@ class GameEngine {
     var stormTickTimer = 0f
     var fireworkCooldown = 0f
     private var supplyDropTimer = 28f
+    private val chestRespawnTimers = mutableMapOf<String, Float>()
+    private val teamArenaFirearms = listOf(
+        WeaponType.LAST_BREATH_PISTOL,
+        WeaponType.FAST_SMG,
+        WeaponType.TACTICAL_SMG,
+        WeaponType.DRUM_GUN,
+        WeaponType.MYTHIC_SMG,
+        WeaponType.ELECTRIC_AR,
+        WeaponType.BURST_AR,
+        WeaponType.STRIKER_AR,
+        WeaponType.CLOSE_SHOTGUN,
+        WeaponType.PUMP_SHOTGUN,
+        WeaponType.TACTICAL_SHOTGUN,
+        WeaponType.SILENT_SNIPER,
+        WeaponType.LEGENDARY_MINIGUN,
+    )
+    private val teamArenaRareFirearms = listOf(
+        WeaponType.ELECTRIC_AR,
+        WeaponType.MYTHIC_SMG,
+        WeaponType.BURST_AR,
+        WeaponType.STRIKER_AR,
+        WeaponType.CLOSE_SHOTGUN,
+        WeaponType.SILENT_SNIPER,
+        WeaponType.LEGENDARY_MINIGUN,
+        WeaponType.LAST_BREATH_PISTOL,
+    )
 
     // Player stats & cards
     val cards = mutableMapOf<SupportCardType, Int>()
@@ -175,6 +222,11 @@ class GameEngine {
     var cameraMode: CameraMode = CameraMode.FIRST_PERSON
     var cameraPitch = 0f
     var playerBackAccessory: BackAccessory = BackAccessory.ROYAL_CAPE
+    var pickaxeStyle: PickaxeStyle = PickaxeStyle.DEFAULT_STEEL
+    var gliderStyle: GliderStyle = GliderStyle.CLASSIC_BLUE
+    var contrailStyle: ContrailStyle = ContrailStyle.LIGHTNING_TRAIL
+    var pickaxeSwingTimer = 0f
+    var pickaxeCooldown = 0f
     var moveInputX = 0f
     var moveInputY = 0f
     var aimInputX = 0f
@@ -217,8 +269,19 @@ class GameEngine {
         settings: PlayerSettings = this.playerSettings,
         currentOrbxBalance: Int = this.orbxBalance,
         skipWarmup: Boolean = false,
+        subjects: Set<Subject> = setOf(subject),
+        gameMode: GameMode = GameMode.BATTLE_ROYALE,
+        arenaMap: ArenaMap = ArenaMap.SYMMETRIC_TOWN,
     ) {
-        this.subject = subject
+        val safeSubjects = subjects.ifEmpty { setOf(subject) }
+        this.gameMode = gameMode
+        this.arenaMap = arenaMap
+        this.blueScore = 0
+        this.redScore = 0
+        this.teamMatchTimeRemaining = 180f
+        this.isSkydivingTopView = true
+        this.selectedSubjects = safeSubjects
+        this.subject = safeSubjects.first()
         this.semester = semester
         this.difficulty = difficulty
         this.equippedSkin = equippedSkin
@@ -238,7 +301,7 @@ class GameEngine {
         this.pitBarrierOpen = false
         this.stormCenterX = PIT_CENTER_X
         this.stormCenterY = PIT_CENTER_Y
-        this.stormRadius = 3100f
+        this.stormRadius = if (gameMode == GameMode.TEAM_ARENA) 9999f else 3100f
         this.stormTickTimer = 0f
         this.supplyDropTimer = 28f
         this.screenShake = 0f
@@ -264,7 +327,7 @@ class GameEngine {
         this.parachuteDeployed = false
         this.parachuteHeld = false
         this.fallDamageAccum = 0f
-        this.matchPhase = if (skipWarmup) MatchPhase.PLAYING else MatchPhase.PRE_MATCH_LOBBY
+        this.matchPhase = if (skipWarmup || gameMode == GameMode.TEAM_ARENA) MatchPhase.PLAYING else MatchPhase.PRE_MATCH_LOBBY
 
         combatants.clear()
         chests.clear()
@@ -280,13 +343,110 @@ class GameEngine {
         shockwaves.clear()
         floatingTexts.clear()
         droppedHammers.clear()
-        centerMinigun = MinigunPickup(PIT_CENTER_X, PIT_CENTER_Y, available = true)
+        chestRespawnTimers.clear()
+        centerMinigun = MinigunPickup(PIT_CENTER_X, PIT_CENTER_Y, available = gameMode != GameMode.TEAM_ARENA)
 
         // Starting support cards (Legend Teacher starts with an extra card!)
         cards.clear()
         cards[SupportCardType.ELIMINATE_TWO] = if (hero == HeroClass.LEGEND_TEACHER) 2 else 1
         cards[SupportCardType.FREEZE_ENEMY] = 1
         cards[SupportCardType.DOUBLE_REWARD] = 1
+
+        if (gameMode == GameMode.TEAM_ARENA) {
+            buildTeamArenaMap()
+            val playerSpawnX = ARENA_LEFT + 170f
+            val playerSpawnY = ARENA_CENTER_Y
+            val p = Combatant(
+                id = playerId,
+                name = playerName.ifBlank { "البطل" },
+                kind = EntityKind.PLAYER,
+                heroClass = hero,
+                x = playerSpawnX,
+                y = playerSpawnY,
+                angle = 0f,
+                hp = 100f,
+                maxHp = 100f,
+                shield = 40f + hero.bonusShield * 0.5f,
+                maxShield = max(120f, hero.bonusShield + hero.teamShieldBoost),
+                hasGoldenSkin = equipGoldenSkin,
+                equippedSkin = equippedSkin,
+                weapons = mutableListOf(),
+                activeWeaponIndex = 0,
+                backAccessory = playerBackAccessory,
+                teamId = TeamId.BLUE,
+                energyShieldTimer = 1.6f,
+            )
+            combatants.add(p)
+            fpvRecoilKick = 0f
+            fpvMuzzleFlashTimer = 0f
+            fpvTurnVelocity = 0f
+            cameraX = p.x
+            cameraY = p.y
+
+            // Spawn 4 Blue Teammates inside West Blue Base (firearms only, no hammers!)
+            val blueNames = listOf("فهد الموج", "نجم التحدي", "بطل القلعة", "ريان الذهبي")
+            val blueSpawns = listOf(
+                Pair(ARENA_LEFT + 180f, ARENA_CENTER_Y - 260f),
+                Pair(ARENA_LEFT + 180f, ARENA_CENTER_Y + 260f),
+                Pair(ARENA_LEFT + 320f, ARENA_CENTER_Y - 140f),
+                Pair(ARENA_LEFT + 320f, ARENA_CENTER_Y + 140f),
+            )
+            blueSpawns.forEachIndexed { idx, (bx, by) ->
+                val botGun = teamArenaFirearms[idx % teamArenaFirearms.size]
+                combatants.add(
+                    Combatant(
+                        id = "blue_$idx",
+                        name = blueNames[idx],
+                        kind = EntityKind.BOT,
+                        heroClass = HeroClass.entries[idx % HeroClass.entries.size],
+                        x = bx,
+                        y = by,
+                        angle = 0f,
+                        hp = 95f,
+                        maxHp = 95f,
+                        shield = 30f,
+                        maxShield = 100f,
+                        backAccessory = BackAccessory.entries[idx % BackAccessory.entries.size],
+                        weapons = mutableListOf(WeaponInstance(botGun, WeaponRarity.UNCOMMON)),
+                        teamId = TeamId.BLUE,
+                    )
+                )
+            }
+
+            // Spawn 5 Red Enemies inside East Red Base (firearms only, no hammers!)
+            val redNames = listOf("سيف البرق", "عاصفة نجد", "ظل النمر", "صقر السماء", "رامي القمة")
+            val redSpawns = listOf(
+                Pair(ARENA_RIGHT - 170f, ARENA_CENTER_Y),
+                Pair(ARENA_RIGHT - 180f, ARENA_CENTER_Y - 260f),
+                Pair(ARENA_RIGHT - 180f, ARENA_CENTER_Y + 260f),
+                Pair(ARENA_RIGHT - 320f, ARENA_CENTER_Y - 140f),
+                Pair(ARENA_RIGHT - 320f, ARENA_CENTER_Y + 140f),
+            )
+            redSpawns.forEachIndexed { idx, (rx, ry) ->
+                val botGun = teamArenaFirearms[(idx + 3) % teamArenaFirearms.size]
+                combatants.add(
+                    Combatant(
+                        id = "red_$idx",
+                        name = redNames[idx],
+                        kind = EntityKind.BOT,
+                        heroClass = HeroClass.entries[(idx + 1) % HeroClass.entries.size],
+                        x = rx,
+                        y = ry,
+                        angle = PI.toFloat(),
+                        hp = 95f,
+                        maxHp = 95f,
+                        shield = 30f,
+                        maxShield = 100f,
+                        backAccessory = BackAccessory.entries[(idx + 2) % BackAccessory.entries.size],
+                        weapons = mutableListOf(WeaponInstance(botGun, WeaponRarity.UNCOMMON)),
+                        teamId = TeamId.RED,
+                    )
+                )
+            }
+
+            showBanner("${arenaMap.labelAr} (5×5)! اضغط (سؤال) لتحصل على +20 ORBX وسلاح!", arenaMap.accentColor)
+            return
+        }
 
         buildMap()
         spawnHammers()
@@ -319,6 +479,7 @@ class GameEngine {
             weapons = startingWeapons,
             activeWeaponIndex = 0,
             backAccessory = playerBackAccessory,
+            teamId = TeamId.NONE,
         )
         combatants.add(p)
         fpvRecoilKick = 0f
@@ -401,6 +562,137 @@ class GameEngine {
         )
 
         showBanner("انطلقت المعركة! اجمع الأسلحة وتحدى معقل النمور!", KaosElectricCyan)
+    }
+
+    private fun buildTeamArenaMap() {
+        val l = ARENA_LEFT
+        val r = ARENA_RIGHT
+        val t = ARENA_TOP
+        val b = ARENA_BOTTOM
+        val cx = ARENA_CENTER_X
+        val cy = ARENA_CENTER_Y
+        val thick = 48f
+
+        // Sealed Outer Perimeter Walls (impossible to leave the enclosed indoor arena!)
+        val outerCol = Color(0xFF0F172A)
+        val outerTrim = arenaMap.accentColor
+        walls += WallRect(l - thick, t - thick, r + thick, t, outerCol, outerTrim, isCastle = true)
+        walls += WallRect(l - thick, b, r + thick, b + thick, outerCol, outerTrim, isCastle = true)
+        walls += WallRect(l - thick, t, l, b, arenaMap.floorWestColor, KaosElectricCyan, isCastle = true)
+        walls += WallRect(r, t, r + thick, b, arenaMap.floorEastColor, KaosDangerRed, isCastle = true)
+
+        when (arenaMap) {
+            ArenaMap.SYMMETRIC_TOWN -> {
+                // Mirrored West & East houses with doorway gaps
+                val blueHouse = Color(0xFF0284C7)
+                val redHouse = Color(0xFFEA580C)
+                walls += WallRect(l + 360f, cy - 310f, l + 410f, cy - 90f, blueHouse, Color(0xFFE0F2FE), isCastle = true)
+                walls += WallRect(l + 360f, cy + 90f, l + 410f, cy + 310f, blueHouse, Color(0xFFE0F2FE), isCastle = true)
+                walls += WallRect(l + 190f, t + 165f, l + 440f, t + 215f, blueHouse, Color(0xFFE0F2FE), isCastle = true)
+                walls += WallRect(l + 190f, b - 215f, l + 440f, b - 165f, blueHouse, Color(0xFFE0F2FE), isCastle = true)
+
+                walls += WallRect(r - 410f, cy - 310f, r - 360f, cy - 90f, redHouse, Color(0xFFFFEDD5), isTiger = true)
+                walls += WallRect(r - 410f, cy + 90f, r - 360f, cy + 310f, redHouse, Color(0xFFFFEDD5), isTiger = true)
+                walls += WallRect(r - 440f, t + 165f, r - 190f, t + 215f, redHouse, Color(0xFFFFEDD5), isTiger = true)
+                walls += WallRect(r - 440f, b - 215f, r - 190f, b - 165f, redHouse, Color(0xFFFFEDD5), isTiger = true)
+
+                // Iconic central parked buses & side sedan covers
+                walls += WallRect(cx - 210f, cy - 290f, cx - 90f, cy - 40f, Color(0xFFFACC15), Color(0xFF1E293B), isTiger = true)
+                walls += WallRect(cx + 90f, cy + 40f, cx + 210f, cy + 290f, Color(0xFF38BDF8), Color(0xFF0F172A), isCastle = true)
+                walls += WallRect(cx - 490f, t + 330f, cx - 410f, t + 450f, Color(0xFF475569), Color(0xFFE2E8F0))
+                walls += WallRect(cx + 410f, b - 450f, cx + 490f, b - 330f, Color(0xFF475569), Color(0xFFE2E8F0))
+            }
+
+            ArenaMap.CARGO_YARD -> {
+                // Tight steel shipping container grid for high-speed CQC action!
+                val cBlue = Color(0xFF1D4ED8)
+                val cRed = Color(0xFFDC2626)
+                val cGold = Color(0xFFD97706)
+                val cSlate = Color(0xFF334155)
+                walls += WallRect(cx - 120f, cy - 60f, cx + 120f, cy + 60f, cGold, Color(0xFFFEF08A), isTiger = true)
+                walls += WallRect(cx - 500f, cy - 290f, cx - 260f, cy - 190f, cBlue, Color(0xFF93C5FD), isCastle = true)
+                walls += WallRect(cx + 260f, cy - 290f, cx + 500f, cy - 190f, cRed, Color(0xFFFCA5A5), isTiger = true)
+                walls += WallRect(cx - 500f, cy + 190f, cx - 260f, cy + 290f, cRed, Color(0xFFFCA5A5), isTiger = true)
+                walls += WallRect(cx + 260f, cy + 190f, cx + 500f, cy + 290f, cBlue, Color(0xFF93C5FD), isCastle = true)
+                walls += WallRect(l + 290f, t + 260f, l + 390f, t + 500f, cSlate, Color(0xFFCBD5E1))
+                walls += WallRect(l + 290f, b - 500f, l + 390f, b - 260f, cGold, Color(0xFFFEF08A))
+                walls += WallRect(r - 390f, t + 260f, r - 290f, t + 500f, cGold, Color(0xFFFEF08A))
+                walls += WallRect(r - 390f, b - 500f, r - 290f, b - 260f, cSlate, Color(0xFFCBD5E1))
+                walls += WallRect(cx - 140f, t + 180f, cx + 140f, t + 260f, cSlate, Color(0xFFE2E8F0))
+                walls += WallRect(cx - 140f, b - 260f, cx + 140f, b - 180f, cSlate, Color(0xFFE2E8F0))
+            }
+
+            ArenaMap.DESERT_TOWER -> {
+                // Fortified central refinery tower surrounded by oil pipes & desert barriers
+                val rustSteel = Color(0xFF92400E)
+                val pipeTrim = Color(0xFFFCD34D)
+                val darkSteel = Color(0xFF292524)
+                walls += WallRect(cx - 125f, cy - 125f, cx + 125f, cy + 125f, rustSteel, pipeTrim, isTiger = true)
+                walls += WallRect(cx - 460f, cy - 310f, cx - 395f, cy - 110f, darkSteel, pipeTrim)
+                walls += WallRect(cx + 395f, cy - 310f, cx + 460f, cy - 110f, darkSteel, pipeTrim)
+                walls += WallRect(cx - 460f, cy + 110f, cx - 395f, cy + 310f, darkSteel, pipeTrim)
+                walls += WallRect(cx + 395f, cy + 110f, cx + 460f, cy + 310f, darkSteel, pipeTrim)
+                walls += WallRect(l + 300f, t + 200f, l + 560f, t + 260f, rustSteel, pipeTrim)
+                walls += WallRect(l + 300f, b - 260f, l + 560f, b - 200f, rustSteel, pipeTrim)
+                walls += WallRect(r - 560f, t + 200f, r - 300f, t + 260f, rustSteel, pipeTrim)
+                walls += WallRect(r - 560f, b - 260f, r - 300f, b - 200f, rustSteel, pipeTrim)
+            }
+
+            ArenaMap.TRAINING_HOUSE -> {
+                // Clean 3-lane desert tactical shoot-house with plywood walls & central sightline
+                val ply = Color(0xFF78716C)
+                val trim = Color(0xFF86EFAC)
+                val concrete = Color(0xFF44403C)
+                // Upper lane divider wall
+                walls += WallRect(cx - 430f, t + 410f, cx - 120f, t + 455f, ply, trim, isCastle = true)
+                walls += WallRect(cx + 120f, t + 410f, cx + 430f, t + 455f, ply, trim, isCastle = true)
+                // Lower lane divider wall
+                walls += WallRect(cx - 430f, b - 455f, cx - 120f, b - 410f, ply, trim, isCastle = true)
+                walls += WallRect(cx + 120f, b - 455f, cx + 430f, b - 410f, ply, trim, isCastle = true)
+                // Center chest-high barricades
+                walls += WallRect(cx - 210f, cy - 45f, cx - 165f, cy + 45f, concrete, Color(0xFFFDE047))
+                walls += WallRect(cx + 165f, cy - 45f, cx + 210f, cy + 45f, concrete, Color(0xFFFDE047))
+                // Base entry shoothouse partitions
+                walls += WallRect(l + 320f, cy - 230f, l + 365f, cy - 70f, concrete, trim)
+                walls += WallRect(l + 320f, cy + 70f, l + 365f, cy + 230f, concrete, trim)
+                walls += WallRect(r - 365f, cy - 230f, r - 320f, cy - 70f, concrete, trim)
+                walls += WallRect(r - 365f, cy + 70f, r - 320f, cy + 230f, concrete, trim)
+            }
+        }
+
+        // No free walk-over minigun and NO chests in Team Arena — players earn +20 ORBX & firearms directly from questions!
+        centerMinigun = MinigunPickup(cx, cy, available = false)
+
+        // 2 Upgrade Benches (one near each side's corridor)
+        benches += UpgradeBench("arena_bench_blue", l + 520f, cy - 260f, MapZone.BLUE_WAVE_CASTLE)
+        benches += UpgradeBench("arena_bench_red", r - 520f, cy + 260f, MapZone.TIGER_STRONGHOLD)
+    }
+
+    private fun isFriendly(a: Combatant, b: Combatant): Boolean {
+        if (gameMode != GameMode.TEAM_ARENA) return false
+        return a.teamId != TeamId.NONE && a.teamId == b.teamId
+    }
+
+    private fun respawnTeamCombatant(c: Combatant) {
+        val isBlue = c.teamId == TeamId.BLUE
+        val baseX = if (isBlue) ARENA_LEFT + 170f else ARENA_RIGHT - 170f
+        val offsetY = (Random.nextFloat() - 0.5f) * 460f
+        c.x = baseX
+        c.y = (ARENA_CENTER_Y + offsetY).coerceIn(ARENA_TOP + 120f, ARENA_BOTTOM - 120f)
+        c.vx = 0f
+        c.vy = 0f
+        c.angle = if (isBlue) 0f else PI.toFloat()
+        c.hp = c.maxHp
+        c.shield = if (c.kind == EntityKind.PLAYER) 45f else 30f
+        c.alive = true
+        c.respawnTimer = 0f
+        c.energyShieldTimer = 1.6f
+        c.freezeTimer = 0f
+        c.reloadTimer = 0f
+        spawnBurst(c.x, c.y, 18, c.teamId.color, 180f)
+        if (c.kind == EntityKind.PLAYER) {
+            flashFeedback("عدت إلى المعركة! هيا للفريق الأزرق!")
+        }
     }
 
     private fun buildMap() {
@@ -625,6 +917,8 @@ class GameEngine {
         skyBeamFlash = max(0f, skyBeamFlash - dt * 1.1f)
         fpvRecoilKick = max(0f, fpvRecoilKick - dt * 5.8f)
         fpvMuzzleFlashTimer = max(0f, fpvMuzzleFlashTimer - dt)
+        pickaxeSwingTimer = max(0f, pickaxeSwingTimer - dt)
+        pickaxeCooldown = max(0f, pickaxeCooldown - dt)
         fpvTurnVelocity *= (1f - min(1f, dt * 12f))
         dustEmitTimer -= dt
         if (bannerTimer > 0f) {
@@ -675,50 +969,79 @@ class GameEngine {
             MatchPhase.PLAYING -> Unit
         }
 
-        // Shrink the blue lightning storm gradually across the 5x world
-        if (stormRadius > 420f) {
-            stormRadius = max(420f, stormRadius - dt * 11f)
-        }
-
-        // Periodic random Science Loot Chest Supply Drops across the biomes!
-        supplyDropTimer -= dt
-        if (supplyDropTimer <= 0f) {
-            supplyDropTimer = 32f
-            val angle = Random.nextFloat() * (2f * PI.toFloat())
-            val dist = Random.nextFloat() * (stormRadius * 0.65f)
-            val dx = (stormCenterX + cos(angle) * dist).coerceIn(320f, WORLD_SIZE - 320f)
-            val dy = (stormCenterY + sin(angle) * dist).coerceIn(320f, WORLD_SIZE - 320f)
-            val dropZone = getZoneAt(dx, dy)
-            chests += LootChest(
-                id = "supply_${nextId++}",
-                x = dx,
-                y = dy,
-                zone = dropZone,
-                isSupplyDrop = true,
-            )
-            spawnLightningRing(dx, dy, 160f, KaosElectricCyan)
-            showBanner("هبط صندوق علوم نادر في ${dropZone.labelAr}!", KaosGoldBright)
-        }
-
-        // Update Mythic Hammer Fusion countdown!
-        if (isFusing) {
-            fusionTimeRemaining -= dt
-            if (Random.nextFloat() < 0.25f) {
-                player?.let { p -> spawnParticle(p.x + Random.nextFloat() * 60 - 30, p.y + Random.nextFloat() * 60 - 30, 0f, -90f, 0.45f, 6f, KaosElectricCyan) }
+        // Battle Royale storm & supply drops (disabled in sealed Indoor Team Arena!)
+        if (gameMode == GameMode.BATTLE_ROYALE) {
+            if (stormRadius > 420f) {
+                stormRadius = max(420f, stormRadius - dt * 11f)
             }
-            if (fusionTimeRemaining <= 0f) {
-                completeMythicFusion()
-            }
-        }
 
-        // Check Blue Wave Castle Lightning Pit Barrier opening when <= 5 players remain!
-        if (!pitBarrierOpen && alivePlayersCount() <= 5) {
-            pitBarrierOpen = true
-            droppedHammers.firstOrNull { it.isBlue }?.available = true
-            screenShake = 14f
-            spawnLightningRing(PIT_CENTER_X, PIT_CENTER_Y, 180f, KaosElectricCyan)
-            spawnBurst(PIT_CENTER_X, PIT_CENTER_Y, 32, KaosElectricCyan, 260f)
-            showBanner("انفتح حاجز حفرة الصواعق! اسرع لالتقاط المطرقة الزرقاء!", KaosElectricCyan)
+            // Periodic random Science Loot Chest Supply Drops across the biomes!
+            supplyDropTimer -= dt
+            if (supplyDropTimer <= 0f) {
+                supplyDropTimer = 32f
+                val angle = Random.nextFloat() * (2f * PI.toFloat())
+                val dist = Random.nextFloat() * (stormRadius * 0.65f)
+                val dx = (stormCenterX + cos(angle) * dist).coerceIn(320f, WORLD_SIZE - 320f)
+                val dy = (stormCenterY + sin(angle) * dist).coerceIn(320f, WORLD_SIZE - 320f)
+                val dropZone = getZoneAt(dx, dy)
+                chests += LootChest(
+                    id = "supply_${nextId++}",
+                    x = dx,
+                    y = dy,
+                    zone = dropZone,
+                    isSupplyDrop = true,
+                )
+                spawnLightningRing(dx, dy, 160f, KaosElectricCyan)
+                showBanner("هبط صندوق علوم نادر في ${dropZone.labelAr}!", KaosGoldBright)
+            }
+
+            // Update Mythic Hammer Fusion countdown!
+            if (isFusing) {
+                fusionTimeRemaining -= dt
+                if (Random.nextFloat() < 0.25f) {
+                    player?.let { p -> spawnParticle(p.x + Random.nextFloat() * 60 - 30, p.y + Random.nextFloat() * 60 - 30, 0f, -90f, 0.45f, 6f, KaosElectricCyan) }
+                }
+                if (fusionTimeRemaining <= 0f) {
+                    completeMythicFusion()
+                }
+            }
+
+            // Check Blue Wave Castle Lightning Pit Barrier opening when <= 5 players remain!
+            if (!pitBarrierOpen && alivePlayersCount() <= 5) {
+                pitBarrierOpen = true
+                droppedHammers.firstOrNull { it.isBlue }?.available = true
+                screenShake = 14f
+                spawnLightningRing(PIT_CENTER_X, PIT_CENTER_Y, 180f, KaosElectricCyan)
+                spawnBurst(PIT_CENTER_X, PIT_CENTER_Y, 32, KaosElectricCyan, 260f)
+                showBanner("انفتح حاجز حفرة الصواعق! اسرع لالتقاط المطرقة الزرقاء!", KaosElectricCyan)
+            }
+        } else {
+            // Team Arena countdown timer, respawns & quiz chest respawns
+            teamMatchTimeRemaining = max(0f, teamMatchTimeRemaining - dt)
+            combatants.forEach { c ->
+                if (!c.alive && c.respawnTimer > 0f) {
+                    c.respawnTimer = max(0f, c.respawnTimer - dt)
+                    if (c.respawnTimer <= 0f) {
+                        respawnTeamCombatant(c)
+                    }
+                }
+            }
+            if (chestRespawnTimers.isNotEmpty()) {
+                val iterator = chestRespawnTimers.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    val nextTime = entry.value - dt
+                    if (nextTime <= 0f) {
+                        chests.firstOrNull { it.id == entry.key }?.let { ch ->
+                            ch.opened = false
+                            spawnBurst(ch.x, ch.y, 12, if (ch.isSupplyDrop) KaosElectricCyan else KaosGoldBright, 150f)
+                        }
+                        iterator.remove()
+                    } else {
+                        entry.setValue(nextTime)
+                    }
+                }
+            }
         }
 
         // Update chests glow & bench cooldowns
@@ -824,21 +1147,23 @@ class GameEngine {
                 }
             }
 
-            // Auto-pickup dropped hammers if entity walks near them
-            droppedHammers.forEach { hammer ->
-                if (hammer.available && entity.kind != EntityKind.TIGER_BOSS) {
-                    if (hypot(entity.x - hammer.x, entity.y - hammer.y) < entity.radius + 38f) {
-                        hammer.available = false
-                        if (hammer.isBlue) {
-                            entity.hasBlueHammer = true
-                            showBanner("${entity.name} رفع المطرقة الزرقاء!", KaosElectricCyan)
-                            spawnLightningRing(entity.x, entity.y, 160f, KaosElectricCyan)
-                        } else {
-                            entity.hasBlackHammer = true
-                            showBanner("${entity.name} حصل على المطرقة السوداء!", KaosTigerYellow)
-                            spawnBurst(entity.x, entity.y, 26, KaosTigerYellow, 220f)
+            // Auto-pickup dropped hammers if entity walks near them (Battle Royale only)
+            if (gameMode != GameMode.TEAM_ARENA) {
+                droppedHammers.forEach { hammer ->
+                    if (hammer.available && entity.kind != EntityKind.TIGER_BOSS) {
+                        if (hypot(entity.x - hammer.x, entity.y - hammer.y) < entity.radius + 38f) {
+                            hammer.available = false
+                            if (hammer.isBlue) {
+                                entity.hasBlueHammer = true
+                                showBanner("${entity.name} رفع المطرقة الزرقاء!", KaosElectricCyan)
+                                spawnLightningRing(entity.x, entity.y, 160f, KaosElectricCyan)
+                            } else {
+                                entity.hasBlackHammer = true
+                                showBanner("${entity.name} حصل على المطرقة السوداء!", KaosTigerYellow)
+                                spawnBurst(entity.x, entity.y, 26, KaosTigerYellow, 220f)
+                            }
+                            floatingTexts += FloatingText(entity.x, entity.y - 42f, if (hammer.isBlue) "المطرقة الزرقاء!" else "المطرقة السوداء!", if (hammer.isBlue) KaosElectricCyan else KaosTigerYellow, 1.6f, scale = 1.3f)
                         }
-                        floatingTexts += FloatingText(entity.x, entity.y - 42f, if (hammer.isBlue) "المطرقة الزرقاء!" else "المطرقة السوداء!", if (hammer.isBlue) KaosElectricCyan else KaosTigerYellow, 1.6f, scale = 1.3f)
                     }
                 }
             }
@@ -858,15 +1183,17 @@ class GameEngine {
             }
         }
 
-        // Storm damage tick
-        stormTickTimer += dt
-        if (stormTickTimer >= 0.85f) {
-            stormTickTimer = 0f
-            combatants.forEach { c ->
-                if (c.alive && c.kind != EntityKind.TIGER_BOSS) {
-                    val d = hypot(c.x - stormCenterX, c.y - stormCenterY)
-                    if (d > stormRadius) {
-                        applyDamage(c, 5f, null, KaosElectricCyan)
+        // Storm damage tick (Battle Royale only)
+        if (gameMode == GameMode.BATTLE_ROYALE) {
+            stormTickTimer += dt
+            if (stormTickTimer >= 0.85f) {
+                stormTickTimer = 0f
+                combatants.forEach { c ->
+                    if (c.alive && c.kind != EntityKind.TIGER_BOSS) {
+                        val d = hypot(c.x - stormCenterX, c.y - stormCenterY)
+                        if (d > stormRadius) {
+                            applyDamage(c, 5f, null, KaosElectricCyan)
+                        }
                     }
                 }
             }
@@ -887,10 +1214,21 @@ class GameEngine {
         }
 
         // Check win / lose conditions
-        if (p != null && !p.alive) {
-            finishMatch(isVictory = false, rank = alivePlayersCount() + 1)
-        } else if (p != null && p.alive && alivePlayersCount() == 1) {
-            finishMatch(isVictory = true, rank = 1)
+        if (gameMode == GameMode.TEAM_ARENA) {
+            if (blueScore >= teamTargetScore) {
+                finishMatch(isVictory = true, rank = 1)
+            } else if (redScore >= teamTargetScore) {
+                finishMatch(isVictory = false, rank = 2)
+            } else if (teamMatchTimeRemaining <= 0f) {
+                val won = blueScore >= redScore
+                finishMatch(isVictory = won, rank = if (won) 1 else 2)
+            }
+        } else {
+            if (p != null && !p.alive) {
+                finishMatch(isVictory = false, rank = alivePlayersCount() + 1)
+            } else if (p != null && p.alive && alivePlayersCount() == 1) {
+                finishMatch(isVictory = true, rank = 1)
+            }
         }
     }
 
@@ -1132,11 +1470,28 @@ class GameEngine {
         player?.let {
             it.x = aircraftX
             it.y = aircraftY
+            it.dropAltitude = 180f
             it.weapons.clear()
             spawnBurst(it.x, it.y, 16, KaosElectricCyan, 200f)
         }
+        // Spawn other bots descending from above in the sky around the player!
+        combatants.filter { it.kind == EntityKind.BOT && it.alive }.forEachIndexed { idx, bot ->
+            val spreadAngle = idx * 0.88f + Random.nextFloat() * 0.4f
+            val spreadDist = 110f + (idx % 4) * 140f
+            bot.x = (aircraftX + cos(spreadAngle) * spreadDist).coerceIn(ISLAND_MARGIN + 120f, WORLD_SIZE - ISLAND_MARGIN - 120f)
+            bot.y = (aircraftY + sin(spreadAngle) * spreadDist).coerceIn(ISLAND_MARGIN + 120f, WORLD_SIZE - ISLAND_MARGIN - 120f)
+            bot.dropAltitude = 145f + Random.nextFloat() * 45f
+            bot.dropParachuteOpen = false
+            bot.aiTargetX = (bot.x + cos(spreadAngle) * 650f).coerceIn(ISLAND_MARGIN + 180f, WORLD_SIZE - ISLAND_MARGIN - 180f)
+            bot.aiTargetY = (bot.y + sin(spreadAngle) * 650f).coerceIn(ISLAND_MARGIN + 180f, WORLD_SIZE - ISLAND_MARGIN - 180f)
+        }
         SoundEffects.playParachutePop()
-        showBanner("قفزت من Sibertron! المظلة تُفتح تلقائياً عند 100 متر!", KaosElectricCyan)
+        showBanner("قفزت من الأعلى! وجّه بعصا الحركة للنزول في أي اتجاه!", KaosElectricCyan)
+    }
+
+    fun toggleSkydivingView() {
+        isSkydivingTopView = !isSkydivingTopView
+        flashFeedback(if (isSkydivingTopView) "منظور النزول: من الأعلى" else "منظور النزول: من داخل الشخصية")
     }
 
     fun toggleParachute() {
@@ -1223,11 +1578,11 @@ class GameEngine {
 
     private fun updateSkydiving(dt: Float) {
         val p = player ?: return
-        // Horizontal steering during drop
-        val steerSpeed = if (parachuteDeployed && parachuteHeld) 340f else 280f
+        // Strong directional horizontal steering across the map while descending!
+        val steerSpeed = if (parachuteDeployed && parachuteHeld) 430f else 480f
         val mag = hypot(moveInputX, moveInputY)
         if (mag > 0.08f) {
-            if (cameraMode == CameraMode.FIRST_PERSON || cameraMode == CameraMode.THIRD_PERSON) {
+            if (!isSkydivingTopView && (cameraMode == CameraMode.FIRST_PERSON || cameraMode == CameraMode.THIRD_PERSON)) {
                 val fwdX = cos(p.angle)
                 val fwdY = sin(p.angle)
                 val rightX = -fwdY
@@ -1237,27 +1592,52 @@ class GameEngine {
                 p.vx = (fwdX * f + rightX * r) * steerSpeed
                 p.vy = (fwdY * f + rightY * r) * steerSpeed
             } else {
+                // Direct world-space compass steering (top-down aerial drop) so any direction flies smoothly!
                 p.vx = (moveInputX / max(1f, mag)) * steerSpeed
                 p.vy = (moveInputY / max(1f, mag)) * steerSpeed
                 p.angle = atan2(p.vy, p.vx)
             }
         } else {
-            p.vx *= 0.85f
-            p.vy *= 0.85f
+            // Gentle forward air drift so players feel genuinely moving through the sky even briefly between touches
+            p.vx *= 0.90f
+            p.vy *= 0.90f
         }
         p.x = (p.x + p.vx * dt).coerceIn(ISLAND_MARGIN + 40f, WORLD_SIZE - ISLAND_MARGIN - 40f)
         p.y = (p.y + p.vy * dt).coerceIn(ISLAND_MARGIN + 40f, WORLD_SIZE - ISLAND_MARGIN - 40f)
+        p.dropAltitude = altitudeMeters
         cameraX += (p.x - cameraX) * min(1f, dt * 8f)
         cameraY += (p.y - cameraY) * min(1f, dt * 8f)
 
         // Vertical descent & auto-parachute at 100m
         val descentRate = when {
-            !parachuteDeployed -> 34f
-            parachuteHeld -> 16f
-            else -> 42f // freefall after releasing parachute!
+            !parachuteDeployed -> 28f
+            parachuteHeld -> 14f
+            else -> 40f // freefall after releasing parachute!
         }
         val deltaAlt = min(altitudeMeters, descentRate * dt)
         altitudeMeters = max(0f, altitudeMeters - deltaAlt)
+        p.dropAltitude = altitudeMeters
+
+        // Animate descending bot skydivers gliding toward their chosen directions!
+        combatants.forEach { bot ->
+            if (bot.kind != EntityKind.BOT || !bot.alive || bot.dropAltitude <= 0f) return@forEach
+            val bRate = if (bot.dropParachuteOpen) 16f else 28f
+            bot.dropAltitude = max(0f, bot.dropAltitude - bRate * dt)
+            if (!bot.dropParachuteOpen && bot.dropAltitude <= 100f) {
+                bot.dropParachuteOpen = true
+            }
+            val dx = bot.aiTargetX - bot.x
+            val dy = bot.aiTargetY - bot.y
+            val dist = hypot(dx, dy)
+            if (dist > 20f) {
+                val bSpeed = if (bot.dropParachuteOpen) 250f else 310f
+                bot.vx = (dx / dist) * bSpeed
+                bot.vy = (dy / dist) * bSpeed
+                bot.angle = atan2(dy, dx)
+                bot.x = (bot.x + bot.vx * dt).coerceIn(ISLAND_MARGIN + 60f, WORLD_SIZE - ISLAND_MARGIN - 60f)
+                bot.y = (bot.y + bot.vy * dt).coerceIn(ISLAND_MARGIN + 60f, WORLD_SIZE - ISLAND_MARGIN - 60f)
+            }
+        }
 
         if (!parachuteDeployed && altitudeMeters <= 100f) {
             parachuteDeployed = true
@@ -1291,9 +1671,10 @@ class GameEngine {
             matchPhase = MatchPhase.PLAYING
             parachuteDeployed = false
             parachuteHeld = false
+            p.dropAltitude = 0f
             p.weapons.clear()
             p.activeWeaponIndex = 0
-            // Also give nearby bots simple starting mobility without overpowering the unarmed player
+            combatants.forEach { it.dropAltitude = 0f; it.dropParachuteOpen = false }
             spawnBurst(p.x, p.y, 24, KaosGoldBright, 220f)
             shockwaves += ShockwaveRing(p.x, p.y, 14f, 120f, 0.45f, 0.45f, KaosElectricCyan)
             showBanner("هبطت بلا سلاح! اسرع إلى صناديق الأسئلة لتحصل على الأسلحة وORBX!", KaosGoldBright)
@@ -1323,27 +1704,38 @@ class GameEngine {
         bot.aiThinkTimer -= dt
         val distToStormEdge = hypot(bot.x - stormCenterX, bot.y - stormCenterY)
         val enemy = findNearestTarget(bot, 520f)
-        val nearbyChest = chests.firstOrNull { !it.opened && hypot(it.x - bot.x, it.y - bot.y) < 280f }
+        val isUnarmedBot = bot.weapons.isEmpty()
+        val nearbyChest = if (gameMode == GameMode.TEAM_ARENA && isUnarmedBot) {
+            chests.filter { !it.opened }.minByOrNull { hypot(it.x - bot.x, it.y - bot.y) }
+        } else {
+            chests.firstOrNull { !it.opened && hypot(it.x - bot.x, it.y - bot.y) < 280f }
+        }
 
         if (bot.aiThinkTimer <= 0f) {
             bot.aiThinkTimer = 0.7f + Random.nextFloat() * 0.9f
             bot.aiStrafeDir = if (Random.nextBoolean()) 1f else -1f
             when {
-                distToStormEdge > stormRadius - 120f -> {
+                gameMode == GameMode.BATTLE_ROYALE && distToStormEdge > stormRadius - 120f -> {
                     bot.aiTargetX = stormCenterX + (Random.nextFloat() - 0.5f) * 200f
                     bot.aiTargetY = stormCenterY + (Random.nextFloat() - 0.5f) * 200f
                 }
-                pitBarrierOpen && droppedHammers.any { it.isBlue && it.available } -> {
+                gameMode == GameMode.BATTLE_ROYALE && pitBarrierOpen && droppedHammers.any { it.isBlue && it.available } -> {
                     bot.aiTargetX = PIT_CENTER_X
                     bot.aiTargetY = PIT_CENTER_Y
                 }
-                nearbyChest != null -> {
+                nearbyChest != null && (isUnarmedBot || gameMode == GameMode.BATTLE_ROYALE || Random.nextFloat() < 0.55f) -> {
                     bot.aiTargetX = nearbyChest.x
                     bot.aiTargetY = nearbyChest.y
                 }
                 enemy != null -> {
                     bot.aiTargetX = enemy.x
                     bot.aiTargetY = enemy.y
+                }
+                gameMode == GameMode.TEAM_ARENA -> {
+                    // Rally toward center atrium / enemy side inside the sealed arena
+                    val pushX = if (bot.teamId == TeamId.BLUE) ARENA_CENTER_X + 260f else ARENA_CENTER_X - 260f
+                    bot.aiTargetX = (pushX + (Random.nextFloat() - 0.5f) * 520f).coerceIn(ARENA_LEFT + 140f, ARENA_RIGHT - 140f)
+                    bot.aiTargetY = (ARENA_CENTER_Y + (Random.nextFloat() - 0.5f) * 860f).coerceIn(ARENA_TOP + 120f, ARENA_BOTTOM - 120f)
                 }
                 else -> {
                     bot.aiTargetX = 550f + Random.nextFloat() * 4700f
@@ -1358,7 +1750,7 @@ class GameEngine {
         }
 
         val speed = 175f * difficulty.botSpeedMult * bot.heroClass.speedMultiplier * if (bot.speedBoostTimer > 0f) 1.3f else 1f
-        if (enemy != null && distToStormEdge <= stormRadius - 80f) {
+        if (enemy != null && !isUnarmedBot && distToStormEdge <= stormRadius - 80f) {
             val dx = enemy.x - bot.x
             val dy = enemy.y - bot.y
             val dist = hypot(dx, dy)
@@ -1450,8 +1842,12 @@ class GameEngine {
     }
 
     private fun moveWithCollisions(entity: Combatant, dt: Float) {
-        val nextX = (entity.x + entity.vx * dt).coerceIn(ISLAND_MARGIN + entity.radius, WORLD_SIZE - ISLAND_MARGIN - entity.radius)
-        val nextY = (entity.y + entity.vy * dt).coerceIn(ISLAND_MARGIN + entity.radius, WORLD_SIZE - ISLAND_MARGIN - entity.radius)
+        val minX = if (gameMode == GameMode.TEAM_ARENA) ARENA_LEFT + entity.radius else ISLAND_MARGIN + entity.radius
+        val maxX = if (gameMode == GameMode.TEAM_ARENA) ARENA_RIGHT - entity.radius else WORLD_SIZE - ISLAND_MARGIN - entity.radius
+        val minY = if (gameMode == GameMode.TEAM_ARENA) ARENA_TOP + entity.radius else ISLAND_MARGIN + entity.radius
+        val maxY = if (gameMode == GameMode.TEAM_ARENA) ARENA_BOTTOM - entity.radius else WORLD_SIZE - ISLAND_MARGIN - entity.radius
+        val nextX = (entity.x + entity.vx * dt).coerceIn(minX, maxX)
+        val nextY = (entity.y + entity.vy * dt).coerceIn(minY, maxY)
 
         var resolvedX = nextX
         var resolvedY = entity.y
@@ -1706,6 +2102,7 @@ class GameEngine {
                 val owner = combatants.firstOrNull { it.id == proj.ownerId }
                 for (target in combatants) {
                     if (!target.alive || target.id == proj.ownerId) continue
+                    if (owner != null && isFriendly(owner, target)) continue
                     if (target.stealthTimer > 0f) continue
                     val effectiveRadius = if (target.isCrouching) target.radius * 0.78f else target.radius
                     if (hypot(target.x - proj.x, target.y - proj.y) <= effectiveRadius + proj.radius) {
@@ -1754,9 +2151,9 @@ class GameEngine {
             var exploded = m.life <= 0f
             if (!exploded) {
                 for (c in combatants) {
-                    if (c.alive && c.id != m.ownerId && c.stealthTimer <= 0f && c.jumpTimer <= 0f) {
+                    val owner = combatants.firstOrNull { it.id == m.ownerId }
+                    if (c.alive && c.id != m.ownerId && (owner == null || !isFriendly(owner, c)) && c.stealthTimer <= 0f && c.jumpTimer <= 0f) {
                         if (hypot(c.x - m.x, c.y - m.y) < c.radius + 36f) {
-                            val owner = combatants.firstOrNull { it.id == m.ownerId }
                             detonateExplosion(m.x, m.y, 130f, m.damage, owner, KaosDangerRed)
                             exploded = true
                             break
@@ -1776,7 +2173,7 @@ class GameEngine {
             screenShake = max(screenShake, 10f)
         }
         combatants.forEach { target ->
-            if (target.alive && target.id != owner?.id) {
+            if (target.alive && target.id != owner?.id && (owner == null || !isFriendly(owner, target))) {
                 val d = hypot(target.x - x, target.y - y)
                 if (d <= radius) {
                     val falloff = 1f - (d / radius) * 0.45f
@@ -1821,7 +2218,22 @@ class GameEngine {
             attacker?.let { it.kills += 1 }
             spawnBurst(target.x, target.y, 28, if (target.kind == EntityKind.TIGER_BOSS) KaosTigerYellow else KaosDangerRed, 280f)
 
-            if (target.kind == EntityKind.TIGER_BOSS) {
+            if (gameMode == GameMode.TEAM_ARENA) {
+                if (target.teamId == TeamId.RED) {
+                    blueScore += 1
+                    floatingTexts += FloatingText(target.x, target.y - 48f, "+1 للأزرق!", KaosElectricCyan, 1.2f, scale = 1.25f)
+                } else if (target.teamId == TeamId.BLUE) {
+                    redScore += 1
+                    floatingTexts += FloatingText(target.x, target.y - 48f, "+1 للأحمر!", KaosDangerRed, 1.2f, scale = 1.25f)
+                }
+                if (attacker?.kind == EntityKind.PLAYER) {
+                    attacker.shield = min(attacker.maxShield, attacker.shield + 20f)
+                }
+                target.respawnTimer = 3.0f
+                if (target.kind == EntityKind.PLAYER) {
+                    showBanner("تم إقصاؤك! العودة خلال 3 ثوانٍ داخل قاعدة الفريق الأزرق", KaosDangerRed)
+                }
+            } else if (target.kind == EntityKind.TIGER_BOSS) {
                 // Boss drops the Black Hammer!
                 droppedHammers += DroppedHammer(isBlue = false, x = target.x, y = target.y, available = true)
                 showBanner("سقط زعيم معقل النمور! التقط المطرقة السوداء!", KaosTigerYellow)
@@ -1849,7 +2261,7 @@ class GameEngine {
         if (activeQuiz != null) return
         val chest = chests.firstOrNull { !it.opened && hypot(it.x - p.x, it.y - p.y) < 105f } ?: return
         // Player answers a Science question to unlock rare weapons & shields!
-        val q = QuestionBank.pickQuestion(Subject.SCIENCE, semester, usedQuestionIds, difficulty)
+        val q = QuestionBank.pickQuestion(selectedSubjects, semester, usedQuestionIds, difficulty)
         usedQuestionIds += q.id
         val time = (12f + p.heroClass.bonusQuizSeconds + difficulty.quizBonusSeconds).coerceAtLeast(6f)
         activeQuiz = ActiveQuiz(
@@ -1866,6 +2278,9 @@ class GameEngine {
 
     private fun openChest(chest: LootChest, opener: Combatant, guaranteedRare: Boolean = false) {
         chest.opened = true
+        if (gameMode == GameMode.TEAM_ARENA) {
+            chestRespawnTimers[chest.id] = 10f
+        }
         spawnBurst(chest.x, chest.y, 26, KaosGoldBright, 240f)
         shockwaves += ShockwaveRing(chest.x, chest.y, 16f, 125f, 0.42f, 0.42f, if (chest.isSupplyDrop) KaosElectricCyan else KaosGoldBright)
 
@@ -1897,6 +2312,8 @@ class GameEngine {
             WeaponType.MEDKIT,
         )
         val pool = when {
+            gameMode == GameMode.TEAM_ARENA && (guaranteedRare || chest.isSupplyDrop || useLuck) -> teamArenaRareFirearms
+            gameMode == GameMode.TEAM_ARENA -> teamArenaFirearms
             opener.kind == EntityKind.PLAYER && (guaranteedRare || chest.isSupplyDrop || useLuck) -> rareLootPool
             opener.kind == EntityKind.PLAYER -> WeaponType.entries.filter { it != WeaponType.UNARMED }
             else -> WeaponType.entries.filter { !it.isConsumable && it != WeaponType.UNARMED }
@@ -1999,6 +2416,7 @@ class GameEngine {
     }
 
     fun tryStartMythicFusion() {
+        if (gameMode == GameMode.TEAM_ARENA) return
         val p = player ?: return
         if (!p.hasBlueHammer || !p.hasBlackHammer || isFusing || p.hasMythicHammer) return
         isFusing = true
@@ -2221,7 +2639,63 @@ class GameEngine {
                     flashFeedback("إجابة غير صحيحة، حاول سؤالاً آخر قبل الإقلاع!")
                 }
             }
+
+            QuizPurpose.TEAM_ARENA_WEAPON -> {
+                activeQuiz = null
+                if (isCorrect || isClose) {
+                    grantOrbx(20, p.x, p.y - 54f, "+20 ORBX!")
+                    val pool = if (isCorrect) teamArenaRareFirearms else teamArenaFirearms
+                    val gunType = pool[Random.nextInt(pool.size)]
+                    val roll = Random.nextFloat()
+                    val rarity = when {
+                        isCorrect && roll < 0.42f -> WeaponRarity.LEGENDARY
+                        isCorrect -> WeaponRarity.EPIC
+                        roll < 0.55f -> WeaponRarity.RARE
+                        else -> WeaponRarity.UNCOMMON
+                    }
+                    val weapon = WeaponInstance(gunType, rarity)
+                    if (p.weapons.size < MAX_WEAPON_SLOTS) {
+                        p.weapons.add(weapon)
+                        p.activeWeaponIndex = p.weapons.lastIndex
+                        floatingTexts += FloatingText(
+                            p.x, p.y - 40f,
+                            "${gunType.labelAr} (${rarity.labelAr})",
+                            rarity.color,
+                            1.45f,
+                            scale = 1.15f,
+                        )
+                    } else {
+                        pendingLootOffer = weapon
+                        pendingLootX = p.x
+                        pendingLootY = p.y
+                    }
+                    p.shield = min(p.maxShield, p.shield + if (isCorrect) 30f else 15f)
+                    spawnBurst(p.x, p.y, 24, rarity.color, 220f)
+                    flashFeedback(
+                        if (isCorrect) "ممتاز! +20 ORBX وحصلت على ${gunType.labelAr}!"
+                        else "قريبة! +20 ORBX وحصلت على ${gunType.labelAr}!"
+                    )
+                } else {
+                    flashFeedback("إجابة خاطئة! اضغط (سؤال) للمحاولة مجدداً")
+                }
+            }
         }
+    }
+
+    fun startTeamArenaQuiz() {
+        if (gameMode != GameMode.TEAM_ARENA || activeQuiz != null) return
+        val p = player ?: return
+        if (!p.alive || p.respawnTimer > 0f) return
+        val q = QuestionBank.pickQuestion(selectedSubjects, semester, usedQuestionIds, difficulty)
+        usedQuestionIds += q.id
+        val time = 15f + p.heroClass.bonusQuizSeconds + difficulty.quizBonusSeconds
+        activeQuiz = ActiveQuiz(
+            purpose = QuizPurpose.TEAM_ARENA_WEAPON,
+            question = q,
+            timeTotal = time,
+            timeRemaining = time,
+            doubleRewardActive = p.doubleRewardCharges > 0,
+        )
     }
 
     private fun handleQuizTimeout(quiz: ActiveQuiz) {
@@ -2332,7 +2806,43 @@ class GameEngine {
         floatingTexts += FloatingText(p.x, p.y - 34f, "اندفاع!", KaosElectricCyan, 0.65f)
     }
 
+    fun swingPickaxe() {
+        val p = player ?: return
+        if (!p.alive || matchPhase != MatchPhase.PLAYING || activeQuiz != null || p.freezeTimer > 0f) return
+        if (pickaxeCooldown > 0f) return
+        pickaxeSwingTimer = 0.32f
+        pickaxeCooldown = 0.36f
+        p.swingAnimTimer = 0.32f
+        screenShake = max(screenShake, 4.5f)
+        val strikeX = p.x + cos(p.angle) * 58f
+        val strikeY = p.y + sin(p.angle) * 58f
+        spawnBurst(strikeX, strikeY, 10, pickaxeStyle.primaryColor, 180f)
+        spawnBurst(strikeX, strikeY, 6, pickaxeStyle.accentColor, 130f)
+
+        var hitAny = false
+        val hitTargets = combatants.filter { c ->
+            c.alive && c.id != p.id && !isFriendly(p, c) && hypot(c.x - p.x, c.y - p.y) <= 112f
+        }
+        hitTargets.forEach { target ->
+            hitAny = true
+            applyDamage(target, 32f, p, pickaxeStyle.primaryColor)
+            val dx = target.x - p.x
+            val dy = target.y - p.y
+            val dist = max(1f, hypot(dx, dy))
+            target.vx += (dx / dist) * 280f
+            target.vy += (dy / dist) * 280f
+            spawnBurst(target.x, target.y, 12, pickaxeStyle.accentColor, 210f)
+        }
+        if (hitAny) {
+            floatingTexts += FloatingText(strikeX, strikeY - 22f, "كسر! -32", pickaxeStyle.accentColor, 0.72f)
+            shockwaves += ShockwaveRing(strikeX, strikeY, 12f, 88f, 0.24f, 0.24f, pickaxeStyle.primaryColor)
+        } else {
+            floatingTexts += FloatingText(strikeX, strikeY - 20f, "بيكاكس!", pickaxeStyle.accentColor, 0.50f)
+        }
+    }
+
     fun tryPickupCenterMinigun() {
+        if (gameMode == GameMode.TEAM_ARENA) return
         val p = player ?: return
         if (!centerMinigun.available) return
         if (hypot(p.x - centerMinigun.x, p.y - centerMinigun.y) < 130f) {
@@ -2422,6 +2932,7 @@ class GameEngine {
     }
 
     fun tryPickupNearbyHammer() {
+        if (gameMode == GameMode.TEAM_ARENA) return
         val p = player ?: return
         val hammer = droppedHammers.firstOrNull { it.available && hypot(it.x - p.x, it.y - p.y) < 110f } ?: return
         hammer.available = false
@@ -2435,7 +2946,7 @@ class GameEngine {
     }
 
     private fun nextQuestion(): Question {
-        val q = QuestionBank.pickQuestion(subject, semester, usedQuestionIds, difficulty)
+        val q = QuestionBank.pickQuestion(selectedSubjects, semester, usedQuestionIds, difficulty)
         usedQuestionIds += q.id
         if (usedQuestionIds.size > 60) usedQuestionIds.clear()
         return q
@@ -2443,7 +2954,7 @@ class GameEngine {
 
     private fun findNearestTarget(source: Combatant, maxRange: Float): Combatant? {
         return combatants
-            .filter { it.alive && it.id != source.id && it.stealthTimer <= 0f }
+            .filter { it.alive && it.id != source.id && it.stealthTimer <= 0f && !isFriendly(source, it) }
             .filter { !(source.kind == EntityKind.TIGER_BOSS && it.kind == EntityKind.TIGER_BOSS) }
             .filter { target ->
                 val effectiveMax = if (source.kind != EntityKind.PLAYER && target.isCrouching) maxRange * 0.68f else maxRange
@@ -2659,6 +3170,10 @@ class GameEngine {
                 mythicFused = mythicFusedThisMatch,
                 goldenSkinWonThisMatch = goldenSkinWonThisMatch,
                 orbxEarned = orbxThisMatch,
+                gameMode = gameMode,
+                blueScore = blueScore,
+                redScore = redScore,
+                arenaMap = arenaMap,
             )
         )
     }
@@ -2668,10 +3183,11 @@ class GameEngine {
         val b = boss
         val nearChest = p != null && chests.any { !it.opened && hypot(it.x - p.x, it.y - p.y) < 95f }
         val nearBench = p != null && benches.any { it.cooldownTimer <= 0f && hypot(it.x - p.x, it.y - p.y) < 105f }
-        val nearHammer = p != null && droppedHammers.any { it.available && hypot(it.x - p.x, it.y - p.y) < 110f }
+        val isTeamMode = gameMode == GameMode.TEAM_ARENA
+        val nearHammer = !isTeamMode && p != null && droppedHammers.any { it.available && hypot(it.x - p.x, it.y - p.y) < 110f }
         val distToStorm = p?.let { hypot(it.x - stormCenterX, it.y - stormCenterY) } ?: 0f
 
-        val nearMinigun = p != null && centerMinigun.available && hypot(p.x - centerMinigun.x, p.y - centerMinigun.y) < 130f
+        val nearMinigun = !isTeamMode && p != null && centerMinigun.available && hypot(p.x - centerMinigun.x, p.y - centerMinigun.y) < 130f
         return GameHudState(
             aliveCount = alivePlayersCount(),
             kills = p?.kills ?: 0,
@@ -2686,9 +3202,9 @@ class GameEngine {
             weaponSlots = p?.weapons?.toList() ?: emptyList(),
             activeWeaponIndex = p?.activeWeaponIndex ?: 0,
             cards = cards.toMap(),
-            hasBlueHammer = p?.hasBlueHammer ?: false,
-            hasBlackHammer = p?.hasBlackHammer ?: false,
-            hasMythicHammer = p?.hasMythicHammer ?: false,
+            hasBlueHammer = !isTeamMode && (p?.hasBlueHammer ?: false),
+            hasBlackHammer = !isTeamMode && (p?.hasBlackHammer ?: false),
+            hasMythicHammer = !isTeamMode && (p?.hasMythicHammer ?: false),
             pitBarrierOpen = pitBarrierOpen,
             bossAlive = b?.alive == true,
             bossHpFraction = if (b != null && b.alive) ((b.hp + b.shield) / (b.maxHp + b.maxShield)).coerceIn(0f, 1f) else 0f,
@@ -2724,7 +3240,7 @@ class GameEngine {
             canOpenChest = nearChest,
             canUseUpgradeBench = nearBench,
             canPickupHammer = nearHammer,
-            canStartFusion = (p?.hasBlueHammer == true && p.hasBlackHammer && !isFusing && !p.hasMythicHammer),
+            canStartFusion = !isTeamMode && (p?.hasBlueHammer == true && p.hasBlackHammer && !isFusing && !p.hasMythicHammer),
             hasNearbyEnemyForFreeze = p != null && findNearestTarget(p, 700f) != null,
             activeQuiz = activeQuiz,
             pendingLootOffer = pendingLootOffer,
@@ -2760,6 +3276,18 @@ class GameEngine {
             luckBoostActive = luckBoostActive,
             equippedSkin = equippedSkin,
             sibertronLine = sibertronLine,
+            gameMode = gameMode,
+            blueScore = blueScore,
+            redScore = redScore,
+            teamTargetScore = teamTargetScore,
+            teamMatchTimeRemaining = teamMatchTimeRemaining,
+            playerRespawnRemaining = player?.respawnTimer ?: 0f,
+            isSkydivingTopView = isSkydivingTopView,
+            arenaMap = arenaMap,
+            pickaxeStyle = pickaxeStyle,
+            gliderStyle = gliderStyle,
+            contrailStyle = contrailStyle,
+            isSwingingPickaxe = pickaxeSwingTimer > 0f,
         )
     }
 }

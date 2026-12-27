@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CloudUiState
 import com.example.data.GamePrefsStore
+import com.example.data.LanLobbyManager
 import com.example.data.LeaderboardEntry
 import com.example.data.LobbyRoom
 import com.example.data.OnlineRepository
@@ -12,13 +13,18 @@ import com.example.data.PlayerRepository
 import com.example.data.handleFirestoreError
 import com.example.engine.GameEngine
 import com.example.model.AppScreen
+import com.example.model.ArenaMap
 import com.example.model.BackAccessory
+import com.example.model.ContrailStyle
 import com.example.model.Difficulty
 import com.example.model.GameHudState
+import com.example.model.GameMode
+import com.example.model.GliderStyle
 import com.example.model.HeroClass
 import com.example.model.KaosSkin
 import com.example.model.MatchResult
 import com.example.model.OrbxEconomyState
+import com.example.model.PickaxeStyle
 import com.example.model.PlayerProfile
 import com.example.model.PlayerSettings
 import com.example.model.Semester
@@ -51,6 +57,26 @@ class GameViewModel(
     val economy: StateFlow<OrbxEconomyState> = prefsStore?.economyFlow
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OrbxEconomyState())
         ?: MutableStateFlow(OrbxEconomyState()).asStateFlow()
+
+    val selectedSubjects: StateFlow<Set<Subject>> = prefsStore?.selectedSubjectsFlow
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), setOf(Subject.SCIENCE))
+        ?: MutableStateFlow(setOf(Subject.SCIENCE)).asStateFlow()
+
+    val selectedSemester: StateFlow<Semester> = prefsStore?.selectedSemesterFlow
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Semester.FIRST)
+        ?: MutableStateFlow(Semester.FIRST).asStateFlow()
+
+    val pickaxeStyle: StateFlow<PickaxeStyle> = prefsStore?.pickaxeStyleFlow
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PickaxeStyle.DEFAULT_STEEL)
+        ?: MutableStateFlow(PickaxeStyle.DEFAULT_STEEL).asStateFlow()
+
+    val gliderStyle: StateFlow<GliderStyle> = prefsStore?.gliderStyleFlow
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GliderStyle.CLASSIC_BLUE)
+        ?: MutableStateFlow(GliderStyle.CLASSIC_BLUE).asStateFlow()
+
+    val contrailStyle: StateFlow<ContrailStyle> = prefsStore?.contrailStyleFlow
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ContrailStyle.LIGHTNING_TRAIL)
+        ?: MutableStateFlow(ContrailStyle.LIGHTNING_TRAIL).asStateFlow()
 
     private val fallbackProfile = MutableStateFlow(
         PlayerProfile(
@@ -97,13 +123,19 @@ class GameViewModel(
                 }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CloudUiState.Loading)
         } else {
-            flowOf(CloudUiState.Error("سجّل دخولك بحساب Google للانضمام للغرف الأونلاين"))
+            flowOf(CloudUiState.Error("غرف Wi-Fi المحلية جاهزة بدون Google — أنشئ غرفة أو أدخل الرمز وعنوان IP"))
                 .stateIn(
                     viewModelScope,
                     SharingStarted.WhileSubscribed(5000),
-                    CloudUiState.Error("سجّل دخولك بحساب Google للانضمام للغرف الأونلاين"),
+                    CloudUiState.Error("غرف Wi-Fi المحلية جاهزة بدون Google — أنشئ غرفة أو أدخل الرمز وعنوان IP"),
                 )
         }
+
+    private val lanLobby = LanLobbyManager(viewModelScope) { startedRoom ->
+        launchFromLobbyRoom(startedRoom)
+    }
+
+    val lanHostIp: StateFlow<String?> = lanLobby.hostIp
 
     private val _activeLobby = MutableStateFlow<LobbyRoom?>(null)
     val activeLobby: StateFlow<LobbyRoom?> = _activeLobby.asStateFlow()
@@ -130,9 +162,12 @@ class GameViewModel(
 
     private var lastHero = HeroClass.SCIENTIST
     private var lastSubject = Subject.SCIENCE
+    private var lastSubjects: Set<Subject> = setOf(Subject.SCIENCE)
     private var lastSemester = Semester.FIRST
     private var lastEquipGolden = false
     private var lastDifficulty = Difficulty.EASY
+    private var lastGameMode = GameMode.BATTLE_ROYALE
+    private var lastArenaMap = ArenaMap.SYMMETRIC_TOWN
 
     init {
         if (repository != null && isCloudSignedIn) {
@@ -149,6 +184,27 @@ class GameViewModel(
                 engine.setEquippedSkin(econ.equippedSkin)
                 engine.xrayBonusSec = econ.xrayBonusSeconds
                 engine.doubleFireBonusSec = econ.doubleFireBonusSeconds
+            }
+        }
+        viewModelScope.launch {
+            pickaxeStyle.collect { style -> engine.pickaxeStyle = style }
+        }
+        viewModelScope.launch {
+            gliderStyle.collect { style -> engine.gliderStyle = style }
+        }
+        viewModelScope.launch {
+            contrailStyle.collect { style -> engine.contrailStyle = style }
+        }
+        if (!isCloudSignedIn) {
+            viewModelScope.launch {
+                lanLobby.room.collect { room ->
+                    _activeLobby.value = room
+                }
+            }
+            viewModelScope.launch {
+                lanLobby.error.collect { err ->
+                    if (err != null) _onlineError.value = err
+                }
             }
         }
         engine.onOrbxEarned = { amount ->
@@ -193,21 +249,28 @@ class GameViewModel(
 
     fun clearOnlineError() {
         _onlineError.value = null
+        lanLobby.clearError()
     }
 
     fun createOnlineLobby(subject: Subject, semester: Semester) {
-        val repo = repository ?: run {
-            _onlineError.value = "سجّل دخولك بحساب Google لإنشاء غرفة"
-            return
-        }
-        if (!isCloudSignedIn) {
-            _onlineError.value = "سجّل دخولك بحساب Google لإنشاء غرفة"
+        if (!isCloudSignedIn || repository == null) {
+            viewModelScope.launch {
+                _onlineBusy.value = true
+                _onlineError.value = null
+                lanLobby.createHostLobby(
+                    hostUid = currentUid,
+                    hostName = profile.value.name.ifBlank { "المضيف" },
+                    subject = subject,
+                    semester = semester,
+                )
+                _onlineBusy.value = false
+            }
             return
         }
         viewModelScope.launch {
             _onlineBusy.value = true
             _onlineError.value = null
-            repo.createLobby(subject, semester)
+            repository.createLobby(subject, semester)
                 .onSuccess { room -> watchLobby(room.id, room) }
                 .onFailure { _onlineError.value = "تعذر إنشاء الغرفة، حاول مرة أخرى" }
             _onlineBusy.value = false
@@ -215,18 +278,30 @@ class GameViewModel(
     }
 
     fun joinOnlineLobbyByCode(code: String) {
-        val repo = repository ?: run {
-            _onlineError.value = "سجّل دخولك بحساب Google للانضمام"
-            return
-        }
-        if (!isCloudSignedIn) {
-            _onlineError.value = "سجّل دخولك بحساب Google للانضمام"
+        joinLanLobby(code, "")
+    }
+
+    fun joinLanLobby(code: String, hostIp: String) {
+        if (!isCloudSignedIn || repository == null) {
+            viewModelScope.launch {
+                _onlineBusy.value = true
+                _onlineError.value = null
+                lanLobby.joinHostLobby(
+                    uid = currentUid,
+                    name = profile.value.name.ifBlank { "لاعب" },
+                    rawCode = code,
+                    rawHostIp = hostIp,
+                ).onFailure { err ->
+                    _onlineError.value = err.message ?: "تعذر الانضمام للغرفة المحلية"
+                }
+                _onlineBusy.value = false
+            }
             return
         }
         viewModelScope.launch {
             _onlineBusy.value = true
             _onlineError.value = null
-            repo.joinLobbyByCode(code)
+            repository.joinLobbyByCode(code)
                 .onSuccess { room -> watchLobby(room.id, room) }
                 .onFailure { err ->
                     _onlineError.value = err.message ?: "تعذر الانضمام للغرفة"
@@ -235,19 +310,19 @@ class GameViewModel(
         }
     }
 
-    fun joinOnlineLobby(lobbyId: String) {
+    fun joinOnlineLobby(lobbyId: String, enteredCode: String) {
         val repo = repository ?: run {
-            _onlineError.value = "سجّل دخولك بحساب Google للانضمام"
+            _onlineError.value = "استخدم حقل الرمز وعنوان IP للانضمام لغرفة Wi-Fi"
             return
         }
         if (!isCloudSignedIn) {
-            _onlineError.value = "سجّل دخولك بحساب Google للانضمام"
+            _onlineError.value = "استخدم حقل الرمز وعنوان IP للانضمام لغرفة Wi-Fi"
             return
         }
         viewModelScope.launch {
             _onlineBusy.value = true
             _onlineError.value = null
-            repo.joinLobby(lobbyId)
+            repo.joinLobby(lobbyId, enteredCode)
                 .onSuccess { room -> watchLobby(room.id, room) }
                 .onFailure { err ->
                     _onlineError.value = err.message ?: "تعذر الانضمام للغرفة"
@@ -257,11 +332,15 @@ class GameViewModel(
     }
 
     fun leaveOnlineLobby() {
-        val repo = repository ?: return
+        if (!isCloudSignedIn || repository == null) {
+            lanLobby.leaveLobby()
+            _activeLobby.value = null
+            return
+        }
         val roomId = _activeLobby.value?.id ?: return
         viewModelScope.launch {
             _onlineBusy.value = true
-            repo.leaveLobby(roomId)
+            repository.leaveLobby(roomId)
             activeLobbyJob?.cancel()
             activeLobbyJob = null
             _activeLobby.value = null
@@ -270,14 +349,38 @@ class GameViewModel(
     }
 
     fun startOnlineLobbyMatch() {
-        val repo = repository ?: return
+        if (!isCloudSignedIn || repository == null) {
+            viewModelScope.launch {
+                _onlineBusy.value = true
+                lanLobby.startHostMatch()
+                    .onFailure { err -> _onlineError.value = err.message ?: "تعذر بدء المعركة" }
+                _onlineBusy.value = false
+            }
+            return
+        }
         val room = _activeLobby.value ?: return
         viewModelScope.launch {
             _onlineBusy.value = true
-            repo.startLobbyMatch(room.id)
+            repository.startLobbyMatch(room.id)
                 .onFailure { _onlineError.value = "تعذر بدء المعركة" }
             _onlineBusy.value = false
         }
+    }
+
+    private fun launchFromLobbyRoom(room: LobbyRoom) {
+        if (_screen.value != AppScreen.LOBBY) return
+        val roomSubject = Subject.fromStorage(room.subject)
+        val roomSemester = Semester.fromStorage(room.semester)
+        startBattle(
+            hero = profile.value.selectedHero,
+            subject = roomSubject,
+            semester = roomSemester,
+            equipGolden = profile.value.unlockedGoldenSkin && profile.value.equipGoldenSkin,
+            subjects = selectedSubjects.value.ifEmpty { setOf(roomSubject) },
+            gameMode = GameMode.BATTLE_ROYALE,
+        )
+        activeLobbyJob?.cancel()
+        _activeLobby.value = null
     }
 
     private fun watchLobby(lobbyId: String, initial: LobbyRoom) {
@@ -297,22 +400,16 @@ class GameViewModel(
                         return@collect
                     }
                     _activeLobby.value = room
-                    if (room.status == "started" && _screen.value == AppScreen.LOBBY) {
-                        val roomSubject = Subject.entries.firstOrNull { it.name == room.subject }
-                            ?: profile.value.selectedSubject
-                        val roomSemester = Semester.entries.firstOrNull { it.name == room.semester }
-                            ?: profile.value.selectedSemester
-                        startBattle(
-                            hero = profile.value.selectedHero,
-                            subject = roomSubject,
-                            semester = roomSemester,
-                            equipGolden = profile.value.unlockedGoldenSkin && profile.value.equipGoldenSkin,
-                        )
-                        activeLobbyJob?.cancel()
-                        _activeLobby.value = null
+                    if (room.status == "started") {
+                        launchFromLobbyRoom(room)
                     }
                 }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        lanLobby.stop()
     }
 
     fun goToLobby() {
@@ -326,24 +423,38 @@ class GameViewModel(
         semester: Semester,
         equipGolden: Boolean,
         difficulty: Difficulty = Difficulty.EASY,
+        subjects: Set<Subject> = setOf(subject),
+        gameMode: GameMode = GameMode.BATTLE_ROYALE,
+        arenaMap: ArenaMap = ArenaMap.SYMMETRIC_TOWN,
     ) {
+        val safeSubjects = subjects.ifEmpty { setOf(subject) }
+        val primarySubject = safeSubjects.first()
         lastHero = hero
-        lastSubject = subject
+        lastSubject = primarySubject
+        lastSubjects = safeSubjects
         lastSemester = semester
         lastEquipGolden = equipGolden
         lastDifficulty = difficulty
+        lastGameMode = gameMode
+        lastArenaMap = arenaMap
+        if (prefsStore != null) {
+            viewModelScope.launch {
+                prefsStore.saveStudySelection(safeSubjects, semester)
+            }
+        }
         if (repository != null && isCloudSignedIn) {
             viewModelScope.launch {
-                repository.saveLobbySelections(hero, subject, semester, equipGolden)
+                repository.saveLobbySelections(hero, primarySubject, semester, equipGolden)
             }
         } else if (localRepository != null) {
             viewModelScope.launch {
-                localRepository.saveLobbySelections(hero, subject, semester, equipGolden)
+                localRepository.saveLobbySelections(hero, primarySubject, semester, equipGolden, safeSubjects)
             }
         } else {
             fallbackProfile.value = fallbackProfile.value.copy(
                 selectedHero = hero,
-                selectedSubject = subject,
+                selectedSubject = primarySubject,
+                selectedSubjects = safeSubjects,
                 selectedSemester = semester,
                 equipGoldenSkin = equipGolden,
             )
@@ -353,7 +464,7 @@ class GameViewModel(
         engine.startMatch(
             playerName = playerName,
             hero = hero,
-            subject = subject,
+            subject = primarySubject,
             semester = semester,
             equipGoldenSkin = equipGolden,
             difficulty = difficulty,
@@ -363,6 +474,9 @@ class GameViewModel(
             doubleFireBonusSec = econ.doubleFireBonusSeconds,
             settings = settings.value,
             currentOrbxBalance = econ.balance,
+            subjects = safeSubjects,
+            gameMode = gameMode,
+            arenaMap = arenaMap,
         )
         _hudState.value = engine.buildHudSnapshot()
         _screen.value = AppScreen.PLAYING
@@ -375,6 +489,9 @@ class GameViewModel(
             semester = lastSemester,
             equipGolden = lastEquipGolden || profile.value.unlockedGoldenSkin,
             difficulty = lastDifficulty,
+            subjects = lastSubjects,
+            gameMode = lastGameMode,
+            arenaMap = lastArenaMap,
         )
     }
 
@@ -425,6 +542,30 @@ class GameViewModel(
     fun launchAircraftNow() = engine.launchAircraftNow()
     fun jumpFromAircraft() = engine.jumpFromAircraft()
     fun toggleParachute() = engine.toggleParachute()
+    fun toggleSkydivingView() = engine.toggleSkydivingView()
+    fun startTeamArenaQuiz() = engine.startTeamArenaQuiz()
+    fun swingPickaxe() = engine.swingPickaxe()
+
+    fun selectPickaxeStyle(style: PickaxeStyle) {
+        engine.pickaxeStyle = style
+        if (prefsStore != null) {
+            viewModelScope.launch { prefsStore.savePickaxeStyle(style) }
+        }
+    }
+
+    fun selectGliderStyle(style: GliderStyle) {
+        engine.gliderStyle = style
+        if (prefsStore != null) {
+            viewModelScope.launch { prefsStore.saveGliderStyle(style) }
+        }
+    }
+
+    fun selectContrailStyle(style: ContrailStyle) {
+        engine.contrailStyle = style
+        if (prefsStore != null) {
+            viewModelScope.launch { prefsStore.saveContrailStyle(style) }
+        }
+    }
 
     // Settings & ORBX Shop actions
     fun updateSettings(newSettings: PlayerSettings) {

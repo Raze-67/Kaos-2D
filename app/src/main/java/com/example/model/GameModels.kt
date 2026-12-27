@@ -33,6 +33,17 @@ enum class MatchPhase(val labelAr: String) {
     PLAYING("المعركة"),
 }
 
+enum class GameMode(val labelAr: String, val descAr: String) {
+    BATTLE_ROYALE("باتل رويال", "طائرة Sibertron، مظلة، عاصفة وبقاء الأخير"),
+    TEAM_ARENA("فريق ضد فريق", "حلبة مقفلة 5 ضد 5 — الأزرق ضد الأحمر"),
+}
+
+enum class TeamId(val labelAr: String, val color: Color) {
+    NONE("منفرد", Color(0xFFFFFFFF)),
+    BLUE("الأزرق", Color(0xFF38BDF8)),
+    RED("الأحمر", Color(0xFFEF4444)),
+}
+
 enum class KaosSkin(
     val id: String,
     val labelAr: String,
@@ -75,19 +86,158 @@ enum class BackAccessory(
     JET_THRUSTERS("jetpack", "حقيبة نفاثة", "دفع لهب وشرارات أثناء الجري", Color(0xFF38BDF8)),
 }
 
+enum class PickaxeStyle(
+    val id: String,
+    val labelAr: String,
+    val descAr: String,
+    val primaryColor: Color,
+    val secondaryColor: Color,
+    val accentColor: Color,
+) {
+    DEFAULT_STEEL(
+        id = "default_steel",
+        labelAr = "الفأس الفولاذي",
+        descAr = "مكسر أحجار كلاسيكي متين وسريع",
+        primaryColor = Color(0xFF94A3B8),
+        secondaryColor = Color(0xFF334155),
+        accentColor = Color(0xFFE2E8F0),
+    ),
+    CANDY_STAR(
+        id = "candy_star",
+        labelAr = "فأس النجوم الحلوى",
+        descAr = "مطرقة حلوى مبهجة مع شرارات نجوم وردية",
+        primaryColor = Color(0xFFF472B6),
+        secondaryColor = Color(0xFF38BDF8),
+        accentColor = Color(0xFFFDE047),
+    ),
+    GALAXY_SCYTHE(
+        id = "galaxy_scythe",
+        labelAr = "فأس المجرة البنفسجي",
+        descAr = "شفرة كونية متوهجة بطاقة السديم",
+        primaryColor = Color(0xFFA855F7),
+        secondaryColor = Color(0xFF1E1B4B),
+        accentColor = Color(0xFF22D3EE),
+    ),
+    GOLDEN_BLADE(
+        id = "golden_blade",
+        labelAr = "الفأس الذهبي الأسطوري",
+        descAr = "نصل ملكي مطلي بالذهب الخالص",
+        primaryColor = Color(0xFFFACC15),
+        secondaryColor = Color(0xFFB45309),
+        accentColor = Color(0xFFFFFFFF),
+    ),
+}
+
+enum class GliderStyle(
+    val id: String,
+    val labelAr: String,
+    val descAr: String,
+    val primaryColor: Color,
+    val secondaryColor: Color,
+    val accentColor: Color,
+) {
+    CLASSIC_BLUE(
+        id = "classic_blue",
+        labelAr = "مظلة الموج الأزرق",
+        descAr = "مظلة شراعية خفيفة بانسياب هوائي عالٍ",
+        primaryColor = Color(0xFF0EA5E9),
+        secondaryColor = Color(0xFF0369A1),
+        accentColor = Color(0xFFE0F2FE),
+    ),
+    DRAGON_FIRE(
+        id = "dragon_fire",
+        labelAr = "مظلة جناح اللهب",
+        descAr = "أجنحة نارية مهيبة تخترق السحب",
+        primaryColor = Color(0xFFEF4444),
+        secondaryColor = Color(0xFF991B1B),
+        accentColor = Color(0xFFFACC15),
+    ),
+    RAINBOW_CLOUD(
+        id = "rainbow_cloud",
+        labelAr = "مظلة قوس الألوان",
+        descAr = "سحابة مبهجة بألوان قوس قزح المشرقة",
+        primaryColor = Color(0xFFEC4899),
+        secondaryColor = Color(0xFF38BDF8),
+        accentColor = Color(0xFFFDE047),
+    ),
+    CYBER_JET(
+        id = "cyber_jet",
+        labelAr = "مظلة الطيف السيبراني",
+        descAr = "أجنحة تقنية مضيئة بخطوط النيون",
+        primaryColor = Color(0xFF22D3EE),
+        secondaryColor = Color(0xFF0F172A),
+        accentColor = Color(0xFFA855F7),
+    ),
+}
+
+enum class ContrailStyle(
+    val id: String,
+    val labelAr: String,
+    val descAr: String,
+    val primaryColor: Color,
+    val secondaryColor: Color,
+    val accentColor: Color,
+) {
+    LIGHTNING_TRAIL(
+        id = "lightning_trail",
+        labelAr = "شرارات البرق",
+        descAr = "صواعق كهربائية تشتعل من اليدين أثناء الهبوط",
+        primaryColor = Color(0xFF22D3EE),
+        secondaryColor = Color(0xFF3B82F6),
+        accentColor = Color(0xFFFFFFFF),
+    ),
+    FIRE_COMET(
+        id = "fire_comet",
+        labelAr = "لهب النيزك",
+        descAr = "ذيل لهب متوهج وجمر يندفع من الكفين",
+        primaryColor = Color(0xFFF97316),
+        secondaryColor = Color(0xFFEF4444),
+        accentColor = Color(0xFFFDE047),
+    ),
+    GALAXY_STARS(
+        id = "galaxy_stars",
+        labelAr = "نجوم المجرة",
+        descAr = "بريق سديمي ونجوم كونية متلألئة خلف يديك",
+        primaryColor = Color(0xFFA855F7),
+        secondaryColor = Color(0xFF6366F1),
+        accentColor = Color(0xFFE0F2FE),
+    ),
+    RAINBOW_RIBBONS(
+        id = "rainbow_ribbons",
+        labelAr = "شرائط القوس قزح",
+        descAr = "أشرطة لونية متموجة تملأ السماء خلفك",
+        primaryColor = Color(0xFFEC4899),
+        secondaryColor = Color(0xFF22C55E),
+        accentColor = Color(0xFFFACC15),
+    ),
+}
+
 enum class Subject(val labelAr: String, val accentColor: Color) {
-    TAWHEED("التوحيد", Color(0xFF38BDF8)),
-    TAFSEER("التفسير", Color(0xFF22C55E)),
-    HADITH("الحديث", Color(0xFFF59E0B)),
-    MATH("الرياضيات", Color(0xFFA855F7)),
-    SCIENCE("العلوم (نافس)", Color(0xFF14B8A6)),
-    ENGLISH("الإنجليزي", Color(0xFFEC4899)),
+    ARABIC("لغتي", Color(0xFF0EA5E9)),
+    MATH("رياضيات", Color(0xFFA855F7)),
+    SCIENCE("علوم", Color(0xFF14B8A6)),
+    CRITICAL_THINKING("تفكير ناقد", Color(0xFFF97316)),
+    LIFE_SKILLS("حياتية", Color(0xFF22C55E)),
+    ISLAMIC_EDU("تربية إسلامية", Color(0xFFF59E0B)),
+    SOCIAL_STUDIES("اجتماعية", Color(0xFFEAB308)),
+    ENGLISH("إنجليزي", Color(0xFFEC4899));
+
+    companion object {
+        fun fromStorage(raw: String?): Subject = when (raw) {
+            "TAWHEED", "TAFSEER", "HADITH" -> ISLAMIC_EDU
+            else -> entries.firstOrNull { it.name == raw } ?: SCIENCE
+        }
+    }
 }
 
 enum class Semester(val labelAr: String) {
-    FIRST("الفصل الأول"),
-    SECOND("الفصل الثاني"),
-    THIRD("الفصل الثالث"),
+    FIRST("الترم الأول"),
+    SECOND("الترم الثاني");
+
+    companion object {
+        fun fromStorage(raw: String?): Semester =
+            entries.firstOrNull { it.name == raw } ?: FIRST
+    }
 }
 
 enum class Difficulty(
@@ -181,6 +331,99 @@ enum class HeroClass(
         secondaryColor = Color(0xFF065F46),
         bonusShield = 25f,
         teamShieldBoost = 25f,
+    ),
+    PHANTOM_GHOST(
+        id = "phantom_ghost",
+        titleAr = "شبح الظلام",
+        abilityAr = "سرعة +12% واختفاء 3ث عند الإجابة",
+        primaryColor = Color(0xFF38BDF8),
+        secondaryColor = Color(0xFF0F172A),
+        speedMultiplier = 1.12f,
+        stealthSecondsOnAnswer = 3f,
+    ),
+    CAPTAIN_FALCON(
+        id = "captain_falcon",
+        titleAr = "القائد صقر",
+        abilityAr = "درع قيادي +35 ودعم الفريق",
+        primaryColor = Color(0xFF65A30D),
+        secondaryColor = Color(0xFF1A2E05),
+        bonusShield = 35f,
+        teamShieldBoost = 20f,
+    ),
+    BANANA_HERO(
+        id = "banana_hero",
+        titleAr = "الموزة المرحة",
+        abilityAr = "خفة حركة +18% وشفاء سريع",
+        primaryColor = Color(0xFFFACC15),
+        secondaryColor = Color(0xFF0284C7),
+        speedMultiplier = 1.18f,
+        healOnAnswer = 20f,
+    ),
+    AGENT_RAMI(
+        id = "agent_rami",
+        titleAr = "العميل رامي",
+        abilityAr = "+25 درع و+2 ثوانٍ للأسئلة",
+        primaryColor = Color(0xFF3B82F6),
+        secondaryColor = Color(0xFFF59E0B),
+        bonusShield = 25f,
+        bonusQuizSeconds = 2f,
+    ),
+}
+
+enum class ArenaMap(
+    val id: String,
+    val labelAr: String,
+    val descAr: String,
+    val accentColor: Color,
+    val floorWestColor: Color,
+    val floorMidColor: Color,
+    val floorEastColor: Color,
+    val ceilingGlowA: Color,
+    val ceilingGlowB: Color,
+) {
+    SYMMETRIC_TOWN(
+        id = "symmetric_town",
+        labelAr = "الساحة المتماثلة",
+        descAr = "بيتان متقابلان وحافلات في الوسط",
+        accentColor = Color(0xFF38BDF8),
+        floorWestColor = Color(0xFF14532D),
+        floorMidColor = Color(0xFF334155),
+        floorEastColor = Color(0xFF7C2D12),
+        ceilingGlowA = Color(0xFF38BDF8),
+        ceilingGlowB = Color(0xFFF59E0B),
+    ),
+    CARGO_YARD(
+        id = "cargo_yard",
+        labelAr = "ساحة الحاويات",
+        descAr = "حاويات شحن متقاربة وقتال سريع جداً",
+        accentColor = Color(0xFFEF4444),
+        floorWestColor = Color(0xFF1E293B),
+        floorMidColor = Color(0xFF0F172A),
+        floorEastColor = Color(0xFF334155),
+        ceilingGlowA = Color(0xFF0EA5E9),
+        ceilingGlowB = Color(0xFFEF4444),
+    ),
+    DESERT_TOWER(
+        id = "desert_tower",
+        labelAr = "برج الصحراء",
+        descAr = "مصفاة صحراوية وبرج مراقبة في الوسط",
+        accentColor = Color(0xFFF59E0B),
+        floorWestColor = Color(0xFF78350F),
+        floorMidColor = Color(0xFFB45309),
+        floorEastColor = Color(0xFF7C2D12),
+        ceilingGlowA = Color(0xFFF59E0B),
+        ceilingGlowB = Color(0xFF38BDF8),
+    ),
+    TRAINING_HOUSE(
+        id = "training_house",
+        labelAr = "ميدان التدريب",
+        descAr = "ثلاثة ممرات عسكرية سريعة ومنظمة",
+        accentColor = Color(0xFF22C55E),
+        floorWestColor = Color(0xFF3F3A2F),
+        floorMidColor = Color(0xFF57534E),
+        floorEastColor = Color(0xFF44403C),
+        ceilingGlowA = Color(0xFF22C55E),
+        ceilingGlowB = Color(0xFFFACC15),
     ),
 }
 
@@ -288,6 +531,7 @@ enum class QuizPurpose {
     MYTHIC_FUSION,
     CHEST_SCIENCE,
     LOBBY_WARMUP,
+    TEAM_ARENA_WEAPON,
 }
 
 data class ActiveQuiz(
@@ -365,6 +609,10 @@ data class Combatant(
     var aiThinkTimer: Float = 0f,
     var aiStrafeDir: Float = 1f,
     var backAccessory: BackAccessory = BackAccessory.ROYAL_CAPE,
+    var teamId: TeamId = TeamId.NONE,
+    var respawnTimer: Float = 0f,
+    var dropAltitude: Float = 0f,
+    var dropParachuteOpen: Boolean = false,
 ) {
     val activeWeapon: WeaponInstance
         get() = weapons.getOrElse(activeWeaponIndex) {
@@ -539,6 +787,7 @@ data class PlayerProfile(
     val equipGoldenSkin: Boolean = false,
     val selectedHero: HeroClass = HeroClass.SCIENTIST,
     val selectedSubject: Subject = Subject.SCIENCE,
+    val selectedSubjects: Set<Subject> = setOf(Subject.SCIENCE),
     val selectedSemester: Semester = Semester.FIRST,
 )
 
@@ -562,6 +811,10 @@ data class MatchResult(
     val mythicFused: Boolean,
     val goldenSkinWonThisMatch: Boolean,
     val orbxEarned: Int = 0,
+    val gameMode: GameMode = GameMode.BATTLE_ROYALE,
+    val blueScore: Int = 0,
+    val redScore: Int = 0,
+    val arenaMap: ArenaMap = ArenaMap.SYMMETRIC_TOWN,
 )
 
 data class GameHudState(
@@ -643,4 +896,16 @@ data class GameHudState(
     val luckBoostActive: Boolean = false,
     val equippedSkin: KaosSkin = KaosSkin.DEFAULT,
     val sibertronLine: String = "",
+    val gameMode: GameMode = GameMode.BATTLE_ROYALE,
+    val blueScore: Int = 0,
+    val redScore: Int = 0,
+    val teamTargetScore: Int = 20,
+    val teamMatchTimeRemaining: Float = 180f,
+    val playerRespawnRemaining: Float = 0f,
+    val isSkydivingTopView: Boolean = false,
+    val arenaMap: ArenaMap = ArenaMap.SYMMETRIC_TOWN,
+    val pickaxeStyle: PickaxeStyle = PickaxeStyle.DEFAULT_STEEL,
+    val gliderStyle: GliderStyle = GliderStyle.CLASSIC_BLUE,
+    val contrailStyle: ContrailStyle = ContrailStyle.LIGHTNING_TRAIL,
+    val isSwingingPickaxe: Boolean = false,
 )

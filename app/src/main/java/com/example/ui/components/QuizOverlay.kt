@@ -47,15 +47,17 @@ fun QuizOverlay(
         QuizPurpose.UPGRADE_BENCH -> KaosRoyalBlue
         QuizPurpose.FREEZE_ENEMY -> KaosElectricCyan
         QuizPurpose.MYTHIC_FUSION -> KaosGold
-        QuizPurpose.CHEST_SCIENCE -> Color(0xFF10B981)
+        QuizPurpose.CHEST_SCIENCE -> quiz.question.subject.accentColor
         QuizPurpose.LOBBY_WARMUP -> KaosElectricCyan
+        QuizPurpose.TEAM_ARENA_WEAPON -> KaosGoldBright
     }
     val headerText = when (quiz.purpose) {
-        QuizPurpose.UPGRADE_BENCH -> "طاولة التطوير (${quiz.correctCount}/${quiz.requiredCount})"
-        QuizPurpose.FREEZE_ENEMY -> "سؤال تجميد الخصم"
-        QuizPurpose.MYTHIC_FUSION -> "سلسلة الدمج الأسطوري!"
-        QuizPurpose.CHEST_SCIENCE -> "صندوق علوم نادر — أجب لفتح الغنيمة!"
-        QuizPurpose.LOBBY_WARMUP -> "ساحة الإحماء — أجب لتحصل على +5 درع زائد!"
+        QuizPurpose.UPGRADE_BENCH -> "طاولة التطوير (${quiz.question.subject.labelAr}) ${quiz.correctCount}/${quiz.requiredCount}"
+        QuizPurpose.FREEZE_ENEMY -> "سؤال تجميد الخصم • ${quiz.question.subject.labelAr}"
+        QuizPurpose.MYTHIC_FUSION -> "سلسلة الدمج الأسطوري • ${quiz.question.subject.labelAr}"
+        QuizPurpose.CHEST_SCIENCE -> "صندوق ${quiz.question.subject.labelAr} — أجب لفتح الغنيمة!"
+        QuizPurpose.LOBBY_WARMUP -> "ساحة الإحماء (${quiz.question.subject.labelAr}) — +5 درع!"
+        QuizPurpose.TEAM_ARENA_WEAPON -> "سؤال (${quiz.question.subject.labelAr}) — +20 ORBX وسلاح!"
     }
 
     Box(

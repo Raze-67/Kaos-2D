@@ -25,13 +25,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,8 +56,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -263,13 +269,22 @@ fun OnlineLobbiesModal(
     selectedSemester: Semester,
     onCreateLobby: () -> Unit,
     onJoinLobbyByCode: (String) -> Unit,
-    onJoinLobby: (String) -> Unit,
+    onJoinLobby: (lobbyId: String, enteredCode: String) -> Unit,
     onLeaveLobby: () -> Unit,
     onStartLobbyMatch: () -> Unit,
     onClearError: () -> Unit,
     onDismiss: () -> Unit,
+    isCloudSignedIn: Boolean = true,
+    lanHostIp: String? = null,
+    onJoinLanByCodeAndIp: (code: String, hostIp: String) -> Unit = { c, _ -> onJoinLobbyByCode(c) },
 ) {
     var codeInput by remember { mutableStateOf("") }
+    var hostIpInput by remember { mutableStateOf("") }
+    var targetRoomForCode by remember { mutableStateOf<LobbyRoom?>(null) }
+    var promptCodeInput by remember { mutableStateOf("") }
+    var promptCodeError by remember { mutableStateOf<String?>(null) }
+    var copiedCode by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
 
     Box(
         modifier = Modifier
@@ -301,9 +316,18 @@ fun OnlineLobbiesModal(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Public, contentDescription = null, tint = KaosElectricCyan, modifier = Modifier.size(26.dp))
+                    Icon(
+                        imageVector = if (isCloudSignedIn) Icons.Rounded.Public else Icons.Rounded.Wifi,
+                        contentDescription = null,
+                        tint = KaosElectricCyan,
+                        modifier = Modifier.size(26.dp),
+                    )
                     Text(
-                        text = "الغرف الأونلاين (تجمع الأصدقاء)",
+                        text = if (isCloudSignedIn) {
+                            "الغرف الأونلاين (تجمع الأصدقاء)"
+                        } else {
+                            "غرف الأصدقاء (Wi-Fi / محلي — بدون Google)"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -349,20 +373,70 @@ fun OnlineLobbiesModal(
                 ) {
                     if (activeLobby != null) {
                         val isHost = activeLobby.hostId == currentUid
-                        val roomSubject = Subject.entries.firstOrNull { it.name == activeLobby.subject } ?: selectedSubject
-                        val roomSem = Semester.entries.firstOrNull { it.name == activeLobby.semester } ?: selectedSemester
+                        val roomSubject = Subject.fromStorage(activeLobby.subject)
+                        val roomSem = Semester.fromStorage(activeLobby.semester)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("رمز الغرفة", color = KaosIceWhite.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge)
+                            Column {
+                                Text("رمز الغرفة السري", color = KaosIceWhite.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = activeLobby.code,
+                                    color = KaosGoldBright,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                if (!isCloudSignedIn && !lanHostIp.isNullOrBlank()) {
+                                    Text(
+                                        text = "IP: $lanHostIp",
+                                        color = KaosElectricCyan,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(KaosNavyDeep)
+                                    .border(1.dp, KaosElectricCyan, RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        val shareText = if (!isCloudSignedIn && !lanHostIp.isNullOrBlank()) {
+                                            "${activeLobby.code}@$lanHostIp"
+                                        } else {
+                                            activeLobby.code
+                                        }
+                                        clipboard.setText(AnnotatedString(shareText))
+                                        copiedCode = true
+                                    }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("copy_room_code_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedCode) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                    contentDescription = "نسخ الرمز",
+                                    tint = if (copiedCode) KaosEmerald else KaosElectricCyan,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = if (copiedCode) "تم النسخ" else if (!isCloudSignedIn && !lanHostIp.isNullOrBlank()) "نسخ الرمز@IP" else "نسخ الرمز",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (copiedCode) KaosEmerald else KaosElectricCyan,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                        if (!isCloudSignedIn) {
                             Text(
-                                text = activeLobby.code,
-                                color = KaosGoldBright,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
+                                text = "أرسل الرمز وعنوان IP لأصدقائك على نفس الـ Wi-Fi أو نقطة الاتصال، أو اضغط ابدأ المعركة للعب مع البوتات.",
+                                color = KaosIceWhite.copy(alpha = 0.78f),
+                                style = MaterialTheme.typography.labelSmall,
                             )
                         }
                         Text(
@@ -461,18 +535,51 @@ fun OnlineLobbiesModal(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
+                        if (!isCloudSignedIn) {
+                            OutlinedTextField(
+                                value = hostIpInput,
+                                onValueChange = {
+                                    hostIpInput = it.trim().take(24)
+                                    onClearError()
+                                },
+                                singleLine = true,
+                                label = { Text("عنوان IP للمضيف") },
+                                placeholder = { Text("مثال: 192.168.1.5") },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = KaosElectricCyan,
+                                    unfocusedBorderColor = KaosRoyalBlue,
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("lan_host_ip_input"),
+                            )
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OutlinedTextField(
                                 value = codeInput,
-                                onValueChange = {
-                                    codeInput = it.uppercase().take(8)
+                                onValueChange = { raw ->
+                                    if (!isCloudSignedIn && raw.contains("@")) {
+                                        val parts = raw.split("@", limit = 2)
+                                        codeInput = parts[0].trim().uppercase().filter { it.isLetterOrDigit() }.take(8)
+                                        if (parts.getOrNull(1)?.isNotBlank() == true) {
+                                            hostIpInput = parts[1].trim().take(24)
+                                        }
+                                    } else {
+                                        codeInput = if (isCloudSignedIn) {
+                                            raw.uppercase().take(8)
+                                        } else {
+                                            raw.trim().uppercase().take(32)
+                                        }
+                                    }
                                     onClearError()
                                 },
                                 singleLine = true,
-                                placeholder = { Text("AB12CD") },
+                                placeholder = { Text(if (isCloudSignedIn) "AB12CD" else "AB12CD أو الرمز@IP") },
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = KaosElectricCyan,
                                     unfocusedBorderColor = KaosRoyalBlue,
@@ -484,8 +591,14 @@ fun OnlineLobbiesModal(
                                     .testTag("lobby_code_input"),
                             )
                             Button(
-                                onClick = { onJoinLobbyByCode(codeInput) },
-                                enabled = !isBusy && codeInput.length >= 4,
+                                onClick = {
+                                    if (isCloudSignedIn) {
+                                        onJoinLobbyByCode(codeInput)
+                                    } else {
+                                        onJoinLanByCodeAndIp(codeInput, hostIpInput)
+                                    }
+                                },
+                                enabled = !isBusy && codeInput.trim().length >= 4,
                                 colors = ButtonDefaults.buttonColors(containerColor = KaosEmerald, contentColor = KaosNavyDeep),
                                 modifier = Modifier
                                     .height(48.dp)
@@ -497,7 +610,7 @@ fun OnlineLobbiesModal(
                     }
                 }
 
-                // Live open rooms list
+                // Live open rooms list OR Wi-Fi room guide (when not signed in with Google)
                 Column(
                     modifier = Modifier
                         .weight(1.05f)
@@ -512,11 +625,53 @@ fun OnlineLobbiesModal(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Rounded.MeetingRoom, contentDescription = null, tint = KaosGold, modifier = Modifier.size(20.dp))
-                        Text("الغرف المتاحة الآن", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Icon(
+                            imageVector = if (isCloudSignedIn) Icons.Rounded.MeetingRoom else Icons.Rounded.Wifi,
+                            contentDescription = null,
+                            tint = KaosGold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (isCloudSignedIn) "الغرف المتاحة الآن" else "طريقة اللعب بدون حساب Google",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
 
-                    when (lobbiesState) {
+                    if (!isCloudSignedIn) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(KaosNavyDeep)
+                                .border(1.dp, KaosElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "1) اضغط \"إنشاء غرفة ومشاركة الرمز\" لإنشاء غرفة خاصة فوراً بدون Google.",
+                                color = KaosIceWhite,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Text(
+                                text = "2) انسخ (الرمز@IP) وأرسله لأصدقائك المتصلين بنفس الـ Wi-Fi أو نقطة الاتصال.",
+                                color = KaosIceWhite,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Text(
+                                text = "3) يلصق الصديق الصيغة في خانة الرمز ويضغط \"دخول\" ثم يبدأ المضيف المعركة للجميع!",
+                                color = KaosIceWhite,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = "ملاحظة: الغرف عبر الإنترنت بين شبكات مختلفة تتطلب تسجيل الدخول بحساب Google.",
+                                color = KaosGoldBright,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    } else when (lobbiesState) {
                         CloudUiState.Loading -> {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = KaosElectricCyan)
@@ -542,7 +697,7 @@ fun OnlineLobbiesModal(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     items(lobbiesState.data, key = { it.id }) { room ->
-                                        val subj = Subject.entries.firstOrNull { it.name == room.subject } ?: Subject.SCIENCE
+                                        val subj = Subject.fromStorage(room.subject)
                                         val isMember = currentUid in room.memberUids
                                         Row(
                                             modifier = Modifier
@@ -555,12 +710,25 @@ fun OnlineLobbiesModal(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "${room.hostName} • ${room.code}",
-                                                    color = Color.White,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Lock,
+                                                        contentDescription = null,
+                                                        tint = if (isMember) KaosGoldBright else KaosElectricCyan,
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                    Text(
+                                                        text = if (isMember) "${room.hostName} • ${room.code}" else "${room.hostName} • غرفة برمز",
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -574,20 +742,126 @@ fun OnlineLobbiesModal(
                                                 }
                                             }
                                             Button(
-                                                onClick = { onJoinLobby(room.id) },
+                                                onClick = {
+                                                    promptCodeInput = ""
+                                                    promptCodeError = null
+                                                    targetRoomForCode = room
+                                                },
                                                 enabled = !isBusy && !isMember,
                                                 colors = ButtonDefaults.buttonColors(
                                                     containerColor = if (isMember) KaosRoyalBlue else KaosElectricCyan,
                                                     contentColor = KaosNavyDeep,
                                                 ),
-                                                modifier = Modifier.height(48.dp),
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("open_room_code_prompt_${room.id}"),
                                             ) {
-                                                Text(if (isMember) "منضم" else "انضمام", fontWeight = FontWeight.Bold)
+                                                Text(if (isMember) "منضم" else "أدخل الرمز", fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Required Room Code Prompt Overlay (prevents direct entry without knowing the room code!)
+        val roomPrompt = targetRoomForCode
+        if (roomPrompt != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xBB020612))
+                    .clickable { targetRoomForCode = null },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 380.dp)
+                        .fillMaxWidth(0.9f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(KaosNavyDeep)
+                        .border(2.dp, KaosGold, RoundedCornerShape(20.dp))
+                        .clickable(enabled = false) {}
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = KaosGoldBright)
+                        Text(
+                            text = "غرفة ${roomPrompt.hostName} — أدخل الرمز",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = promptCodeInput,
+                        onValueChange = {
+                            promptCodeInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(8)
+                            promptCodeError = null
+                        },
+                        label = { Text("رمز الغرفة") },
+                        placeholder = { Text("مثال: AB12CD") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = KaosGoldBright,
+                            unfocusedBorderColor = KaosRoyalBlue,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("room_code_dialog_input"),
+                    )
+                    if (promptCodeError != null) {
+                        Text(
+                            text = promptCodeError!!,
+                            color = KaosDangerRed,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { targetRoomForCode = null },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("room_code_dialog_cancel"),
+                        ) {
+                            Text("إلغاء", color = KaosIceWhite)
+                        }
+                        Button(
+                            onClick = {
+                                val entered = promptCodeInput.trim().uppercase()
+                                if (entered.length < 4) {
+                                    promptCodeError = "أدخل رمز الغرفة كاملاً"
+                                } else if (entered != roomPrompt.code.uppercase()) {
+                                    promptCodeError = "رمز الغرفة غير صحيح"
+                                } else {
+                                    val rid = roomPrompt.id
+                                    targetRoomForCode = null
+                                    onJoinLobby(rid, entered)
+                                }
+                            },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(containerColor = KaosGold, contentColor = KaosNavyDeep),
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(48.dp)
+                                .testTag("room_code_dialog_confirm"),
+                        ) {
+                            Text("دخول للغرفة", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

@@ -224,21 +224,25 @@ class OnlineRepository(
     suspend fun joinLobbyByCode(rawCode: String): Result<LobbyRoom> {
         val code = rawCode.trim().uppercase().filter { it.isLetterOrDigit() }.take(8)
         if (code.length < 4) {
-            return Result.failure(IllegalArgumentException("أدخل رمز غرفة صحيح"))
+            return Result.failure(IllegalArgumentException("أدخل رمز غرفة صحيح (4 أحرف أو أرقام على الأقل)"))
         }
         val lobbyId = "room_$code"
-        return joinLobby(lobbyId)
+        return joinLobby(lobbyId, expectedCode = code)
     }
 
-    suspend fun joinLobby(lobbyId: String): Result<LobbyRoom> =
+    suspend fun joinLobby(lobbyId: String, expectedCode: String = ""): Result<LobbyRoom> =
         runCatchingFirestore(OperationType.UPDATE, "lobbies/$lobbyId") {
             val uid = requireUserId()
             val playerName = defaultDisplayName()
+            val normalizedExpected = expectedCode.trim().uppercase().filter { it.isLetterOrDigit() }
+            if (normalizedExpected.length < 4) {
+                throw IllegalArgumentException("يجب إدخال رمز الغرفة للانضمام")
+            }
             val ref = lobbiesCol.document(lobbyId)
             db.runTransaction { tx ->
                 val snap = tx.get(ref)
                 if (!snap.exists()) {
-                    throw IllegalStateException("الغرفة غير موجودة")
+                    throw IllegalStateException("الغرفة غير موجودة أو الرمز غير صحيح")
                 }
                 val room = snap.toLobbyRoom() ?: throw IllegalStateException("بيانات الغرفة غير صالحة")
                 if (room.status != "waiting") {
@@ -246,6 +250,9 @@ class OnlineRepository(
                 }
                 if (uid in room.memberUids) {
                     return@runTransaction room
+                }
+                if (room.code.uppercase() != normalizedExpected) {
+                    throw IllegalStateException("رمز الغرفة غير صحيح")
                 }
                 if (room.memberUids.size >= room.maxPlayers) {
                     throw IllegalStateException("الغرفة ممتلئة")
@@ -342,10 +349,8 @@ class OnlineRepository(
             equipGoldenSkin = (data["equipGoldenSkin"] as? Boolean) ?: false,
             selectedHero = HeroClass.entries.firstOrNull { it.id == (data["selectedHero"] as? String) }
                 ?: HeroClass.SCIENTIST,
-            selectedSubject = Subject.entries.firstOrNull { it.name == (data["selectedSubject"] as? String) }
-                ?: Subject.SCIENCE,
-            selectedSemester = Semester.entries.firstOrNull { it.name == (data["selectedSemester"] as? String) }
-                ?: Semester.FIRST,
+            selectedSubject = Subject.fromStorage(data["selectedSubject"] as? String),
+            selectedSemester = Semester.fromStorage(data["selectedSemester"] as? String),
         )
     }
 

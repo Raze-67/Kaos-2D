@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.GameMode
 import com.example.model.MatchResult
 import com.example.ui.components.OrbxCoinIcon
 import com.example.ui.theme.KaosDangerRed
@@ -79,12 +80,51 @@ fun GameOverScreen(
                 contentDescription = null,
                 tint = accent,
             )
+            val isTeamMode = result.gameMode == GameMode.TEAM_ARENA
             Text(
-                text = if (result.isVictory) "انتصار أسطوري!" else "انتهت الجولة — المركز #${result.rank}",
+                text = when {
+                    isTeamMode && result.isVictory -> "انتصار الفريق الأزرق!"
+                    isTeamMode -> "فاز الفريق الأحمر"
+                    result.isVictory -> "انتصار أسطوري!"
+                    else -> "انتهت الجولة — المركز #${result.rank}"
+                },
                 style = MaterialTheme.typography.displayMedium,
                 color = accent,
                 fontWeight = FontWeight.Bold,
             )
+
+            if (isTeamMode) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xDD071120))
+                        .border(1.5.dp, KaosElectricCyan.copy(alpha = 0.8f), RoundedCornerShape(50))
+                        .padding(horizontal = 18.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "الأزرق ${result.blueScore}",
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = "—",
+                        color = KaosIceWhite.copy(alpha = 0.7f),
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${result.redScore} الأحمر",
+                        color = Color(0xFFF87171),
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = "• ${result.arenaMap.labelAr}",
+                        color = result.arenaMap.accentColor,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
 
             if (result.isVictory) {
                 Row(

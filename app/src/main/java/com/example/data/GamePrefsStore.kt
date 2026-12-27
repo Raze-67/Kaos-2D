@@ -8,9 +8,14 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.ContrailStyle
+import com.example.model.GliderStyle
 import com.example.model.KaosSkin
 import com.example.model.OrbxEconomyState
+import com.example.model.PickaxeStyle
 import com.example.model.PlayerSettings
+import com.example.model.Semester
+import com.example.model.Subject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -29,6 +34,11 @@ class GamePrefsStore(private val context: Context) {
         val DOUBLE_FIRE_BONUS_SEC = floatPreferencesKey("double_fire_bonus_sec")
         val OWNED_SKIN_IDS = stringSetPreferencesKey("owned_skin_ids")
         val EQUIPPED_SKIN_ID = stringPreferencesKey("equipped_skin_id")
+        val SELECTED_SUBJECT_NAMES = stringSetPreferencesKey("selected_subject_names")
+        val SELECTED_SEMESTER_NAME = stringPreferencesKey("selected_semester_name")
+        val PICKAXE_STYLE_ID = stringPreferencesKey("pickaxe_style_id")
+        val GLIDER_STYLE_ID = stringPreferencesKey("glider_style_id")
+        val CONTRAIL_STYLE_ID = stringPreferencesKey("contrail_style_id")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.kaosPrefsStore.data.map { prefs ->
@@ -53,6 +63,62 @@ class GamePrefsStore(private val context: Context) {
             ownedSkinIds = owned,
             equippedSkin = equipped,
         )
+    }
+
+    val selectedSubjectsFlow: Flow<Set<Subject>> = context.kaosPrefsStore.data.map { prefs ->
+        val raw = prefs[Keys.SELECTED_SUBJECT_NAMES]
+        val parsed = raw?.mapNotNull { name ->
+            when (name) {
+                "TAWHEED", "TAFSEER", "HADITH" -> Subject.ISLAMIC_EDU
+                else -> Subject.entries.firstOrNull { it.name == name }
+            }
+        }?.toSet()
+        if (!parsed.isNullOrEmpty()) parsed else setOf(Subject.SCIENCE)
+    }
+
+    val selectedSemesterFlow: Flow<Semester> = context.kaosPrefsStore.data.map { prefs ->
+        Semester.fromStorage(prefs[Keys.SELECTED_SEMESTER_NAME])
+    }
+
+    val pickaxeStyleFlow: Flow<PickaxeStyle> = context.kaosPrefsStore.data.map { prefs ->
+        val raw = prefs[Keys.PICKAXE_STYLE_ID]
+        PickaxeStyle.entries.firstOrNull { it.id == raw } ?: PickaxeStyle.DEFAULT_STEEL
+    }
+
+    val gliderStyleFlow: Flow<GliderStyle> = context.kaosPrefsStore.data.map { prefs ->
+        val raw = prefs[Keys.GLIDER_STYLE_ID]
+        GliderStyle.entries.firstOrNull { it.id == raw } ?: GliderStyle.CLASSIC_BLUE
+    }
+
+    val contrailStyleFlow: Flow<ContrailStyle> = context.kaosPrefsStore.data.map { prefs ->
+        val raw = prefs[Keys.CONTRAIL_STYLE_ID]
+        ContrailStyle.entries.firstOrNull { it.id == raw } ?: ContrailStyle.LIGHTNING_TRAIL
+    }
+
+    suspend fun savePickaxeStyle(style: PickaxeStyle) {
+        context.kaosPrefsStore.edit { prefs ->
+            prefs[Keys.PICKAXE_STYLE_ID] = style.id
+        }
+    }
+
+    suspend fun saveGliderStyle(style: GliderStyle) {
+        context.kaosPrefsStore.edit { prefs ->
+            prefs[Keys.GLIDER_STYLE_ID] = style.id
+        }
+    }
+
+    suspend fun saveContrailStyle(style: ContrailStyle) {
+        context.kaosPrefsStore.edit { prefs ->
+            prefs[Keys.CONTRAIL_STYLE_ID] = style.id
+        }
+    }
+
+    suspend fun saveStudySelection(subjects: Set<Subject>, semester: Semester) {
+        val safe = subjects.ifEmpty { setOf(Subject.SCIENCE) }
+        context.kaosPrefsStore.edit { prefs ->
+            prefs[Keys.SELECTED_SUBJECT_NAMES] = safe.map { it.name }.toSet()
+            prefs[Keys.SELECTED_SEMESTER_NAME] = semester.name
+        }
     }
 
     suspend fun saveSettings(settings: PlayerSettings) {

@@ -100,10 +100,15 @@ object AuthHelper {
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google sign-in cancelled or rejected: ${e.message}", e)
             val msg = e.message.orEmpty()
-            if (msg.contains("28444") || msg.contains("Developer console", ignoreCase = true) || msg.contains("caller", ignoreCase = true)) {
-                GoogleAuthOutcome.Error("رفضت Google التوقيع الرقمي لهذا الملف (SHA-1 غير مسجّل في Firebase). استخدم نسخة البناء الموقّعة بالمفتاح المسجّل.")
-            } else {
-                GoogleAuthOutcome.Cancelled
+            when {
+                msg.contains("28444") || msg.contains("Developer console", ignoreCase = true) || msg.contains("caller", ignoreCase = true) ->
+                    GoogleAuthOutcome.Error("رفضت Google التوقيع الرقمي لهذا الملف (SHA-1 غير مسجّل). استخدم تبويب (إيميل ورمز) للدخول فوراً.")
+                msg.contains("16:") || msg.contains("Cannot find a matching credential", ignoreCase = true) ->
+                    GoogleAuthOutcome.Error("تعذر العثور على صلاحية Google لهذا التطبيق. يمكنك الدخول عبر تبويب (إيميل ورمز).")
+                msg.isNotBlank() && !msg.contains("activity is cancelled by the user", ignoreCase = true) ->
+                    GoogleAuthOutcome.Error("لم يكتمل الدخول بحساب Google ($msg). يمكنك استخدام تبويب (إيميل ورمز).")
+                else ->
+                    GoogleAuthOutcome.Error("لم يكتمل الدخول بحساب Google. تأكد من مفتاح التوقيع أو استخدم تبويب (إيميل ورمز).")
             }
         } catch (e: NoCredentialException) {
             Log.w(TAG, "No Google credential available", e)
@@ -139,11 +144,16 @@ object AuthHelper {
                 if (user != null) {
                     GoogleAuthOutcome.SignedIn(user)
                 } else {
-                    GoogleAuthOutcome.Error("تعذر إتمام تسجيل الدخول")
+                    GoogleAuthOutcome.Error("تعذر إتمام تسجيل الدخول بحساب Google")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: GoogleIdTokenParsingException) {
                 Log.e(TAG, "Invalid Google ID token", e)
                 GoogleAuthOutcome.Error("بيانات Google غير صالحة")
+            } catch (e: Exception) {
+                Log.e(TAG, "Firebase signInWithCredential failed", e)
+                GoogleAuthOutcome.Error("تعذر توثيق حساب Google في السحابة، استخدم تبويب (إيميل ورمز) أو أعد المحاولة.")
             }
         }
         return GoogleAuthOutcome.Error("نوع بيانات الدخول غير مدعوم")

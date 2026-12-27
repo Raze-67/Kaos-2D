@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,8 +33,11 @@ import com.example.engine.GameEngine
 import com.example.model.CameraMode
 import com.example.model.Combatant
 import com.example.model.EntityKind
+import com.example.model.GameMode
 import com.example.model.MapPropKind
 import com.example.model.MapZone
+import com.example.model.MatchPhase
+import com.example.model.TeamId
 import com.example.model.WallRect
 import com.example.model.WeaponType
 import com.example.ui.theme.KaosDangerRed
@@ -53,12 +58,14 @@ import kotlin.math.sin
 import kotlin.math.tan
 import kotlin.random.Random
 
-private const val FPV_RAY_COUNT = 88
+private const val FPV_RAY_COUNT = 128
 private const val FPV_FOV = 1.08f // ~62 degrees horizontal FOV (ideal for mobile landscape)
-private const val FPV_MAX_DIST = 1900f
-private const val FPV_WALL_HEIGHT = 175f
+private const val FPV_MAX_DIST = 1950f
+private const val FPV_WALL_HEIGHT = 178f
 
 private data class FpvSprites(
+    val groundMap: ImageBitmap,
+    val playerBlue: ImageBitmap,
     val chestClosed: ImageBitmap,
     val chestOpened: ImageBitmap,
     val hammerBlue: ImageBitmap,
@@ -111,6 +118,8 @@ fun FirstPersonArenaCanvas(
             }
         }
         FpvSprites(
+            groundMap = ImageBitmap.imageResource(r, R.drawable.img_arena_ground_1797733704385),
+            playerBlue = ImageBitmap.imageResource(r, R.drawable.sprite_player_blue),
             chestClosed = ImageBitmap.imageResource(r, R.drawable.sprite_chest_closed),
             chestOpened = ImageBitmap.imageResource(r, R.drawable.sprite_chest_opened),
             hammerBlue = ImageBitmap.imageResource(r, R.drawable.sprite_hammer_blue),
@@ -144,9 +153,14 @@ fun FirstPersonArenaCanvas(
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
+        val isDropping = engine.matchPhase == MatchPhase.AIRCRAFT_DROP || engine.matchPhase == MatchPhase.SKYDIVING
+        if (isDropping && engine.isSkydivingTopView) {
+            drawAerialDescentView(engine, sprites, p)
+            return@Canvas
+        }
         val speed = hypot(p.vx, p.vy)
         val movingFrac = (speed / 280f).coerceIn(0f, 1.4f)
-        val walkBob = if (movingFrac > 0.08f && p.jumpTimer <= 0f) {
+        val walkBob = if (!isDropping && movingFrac > 0.08f && p.jumpTimer <= 0f) {
             sin(engine.worldTime * (if (p.isCrouching) 9f else 13.5f)) * (if (p.isCrouching) 5f else 9f) * movingFrac.coerceAtMost(1f)
         } else 0f
         val shakeX = if (engine.screenShake > 0.2f) (Random.nextFloat() - 0.5f) * engine.screenShake * 1.1f else 0f
@@ -154,16 +168,22 @@ fun FirstPersonArenaCanvas(
         val crouchShift = if (p.isCrouching) h * 0.065f else 0f
         val jumpShift = -p.jumpHeight * h * 0.14f
         val pitchShift = -engine.cameraPitch * h * 0.42f
+        val diveShift = if (isDropping) -h * (0.14f + (engine.altitudeMeters / 180f).coerceIn(0f, 1f) * 0.14f) else 0f
         val tppShift = if (isThirdPerson) -h * 0.03f else 0f
-        val horizonY = (h * 0.48f - crouchShift + jumpShift + pitchShift + tppShift + walkBob + shakeY).coerceIn(h * 0.18f, h * 0.78f)
+        val horizonY = (h * 0.48f - crouchShift + jumpShift + pitchShift + diveShift + tppShift + walkBob + shakeY).coerceIn(h * 0.12f, h * 0.78f)
 
         val zone = engine.getZoneAt(p.x, p.y)
-        val inStorm = hypot(p.x - engine.stormCenterX, p.y - engine.stormCenterY) > engine.stormRadius
+        val isIndoor = engine.gameMode == GameMode.TEAM_ARENA
+        val inStorm = !isIndoor && hypot(p.x - engine.stormCenterX, p.y - engine.stormCenterY) > engine.stormRadius
         val xrayActive = p.xrayTimer > 0f
 
-        val (skyTop, skyMid, groundNear, groundFar, fogCol) = zonePalette(zone, inStorm)
+        val (skyTop, skyMid, groundNear, groundFar, fogCol) = if (isIndoor) {
+            ZonePalette(Color(0xFF060C18), Color(0xFF0F1E36), Color(0xFF1E293B), Color(0xFF334155), Color(0xFF0B1424))
+        } else {
+            zonePalette(zone, inStorm)
+        }
 
-        // 1. Dynamic scrolling Sky & drifting clouds + Sun
+        // 1. Dynamic scrolling Sky OR Enclosed Indoor Arena Ceiling with glowing light strips!
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(skyTop, skyMid, fogCol),
@@ -172,7 +192,11 @@ fun FirstPersonArenaCanvas(
             ),
             size = Size(w, horizonY + 12f),
         )
-        drawScrollingSky(p.angle, engine.worldTime, horizonY, inStorm)
+        if (isIndoor) {
+            drawIndoorArenaCeiling(p.x, p.angle, engine.worldTime, horizonY, engine.arenaMap)
+        } else {
+            drawScrollingSky(p.angle, engine.worldTime, horizonY, inStorm)
+        }
 
         // 2. Perspective Ground Plane with scrolling depth bands (unmistakable movement feedback!)
         drawRect(
@@ -254,7 +278,7 @@ fun FirstPersonArenaCanvas(
                         blue = (hitColor.blue * shade).coerceIn(0f, 1f),
                         alpha = 1f,
                     )
-                    val trimmed = if (seam) lerp(lit, hitBorder, 0.35f) else lit
+                    val trimmed = if (seam) lerp(lit, hitBorder, 0.38f) else lit
                     lerp(trimmed, fogCol, fogAmt)
                 }
                 drawRect(
@@ -273,13 +297,34 @@ fun FirstPersonArenaCanvas(
                             strokeWidth = 1.6f,
                         )
                     }
+                } else if (perpDist < 980f) {
+                    // Subtle architectural masonry courses + base ambient occlusion for crisp 3D depth
+                    val courseAlpha = ((1f - fogAmt) * 0.20f).coerceIn(0.04f, 0.22f)
+                    val courseColor = Color.Black.copy(alpha = courseAlpha)
+                    for (c in 1..3) {
+                        val cy = topY + sliceH * (c * 0.25f)
+                        drawLine(courseColor, Offset(x, cy), Offset(x + colWidth, cy), strokeWidth = 1.2f)
+                    }
+                    // Top rim highlight beneath cornice
+                    drawRect(
+                        color = Color.White.copy(alpha = ((1f - fogAmt) * 0.14f).coerceIn(0f, 0.14f)),
+                        topLeft = Offset(x, topY + max(2f, sliceH * 0.055f)),
+                        size = Size(colWidth, max(1.5f, sliceH * 0.04f)),
+                    )
+                    // Ambient occlusion base shadow where walls meet the floor
+                    val baseShadowH = max(3f, sliceH * 0.11f)
+                    drawRect(
+                        color = Color.Black.copy(alpha = ((1f - fogAmt) * 0.32f).coerceIn(0.06f, 0.32f)),
+                        topLeft = Offset(x, topY + sliceH - baseShadowH),
+                        size = Size(colWidth, baseShadowH),
+                    )
                 }
                 // Top glowing cornice cap for crisp readability
-                val capCol = if (xrayActive) KaosElectricCyan else lerp(hitBorder, fogCol, fogAmt * 0.75f)
+                val capCol = if (xrayActive) KaosElectricCyan else lerp(hitBorder, fogCol, fogAmt * 0.65f)
                 drawRect(
                     color = capCol,
                     topLeft = Offset(x, topY),
-                    size = Size(colWidth, max(2f, sliceH * 0.055f)),
+                    size = Size(colWidth, max(2.2f, sliceH * 0.058f)),
                 )
                 if (xrayActive) {
                     drawRect(
@@ -316,8 +361,12 @@ fun FirstPersonArenaCanvas(
             val spr = when (c.kind) {
                 EntityKind.TIGER_BOSS -> sprites.bossTiger
                 EntityKind.BOT -> {
-                    val idx = (c.id.hashCode() and 0x7fffffff) % sprites.botsRed.size
-                    sprites.botsRed[idx]
+                    if (engine.gameMode == GameMode.TEAM_ARENA && c.teamId == TeamId.BLUE) {
+                        sprites.playerBlue
+                    } else {
+                        val idx = (c.id.hashCode() and 0x7fffffff) % sprites.botsRed.size
+                        sprites.botsRed[idx]
+                    }
                 }
                 EntityKind.PLAYER -> return@forEach
             }
@@ -788,8 +837,14 @@ fun FirstPersonArenaCanvas(
                 val barY = topY - 12f
                 drawRoundRect(Color(0xCC000000), Offset(bb.screenX - barW / 2f, barY), Size(barW, 7f), CornerRadius(3f, 3f))
                 val hpFrac = (enemy.hp / enemy.maxHp).coerceIn(0f, 1f)
+                val barCol = when {
+                    enemy.kind == EntityKind.TIGER_BOSS -> KaosTigerYellow
+                    enemy.teamId == TeamId.BLUE -> KaosElectricCyan
+                    enemy.teamId == TeamId.RED -> KaosDangerRed
+                    else -> KaosDangerRed
+                }
                 drawRoundRect(
-                    color = if (enemy.kind == EntityKind.TIGER_BOSS) KaosTigerYellow else KaosDangerRed,
+                    color = barCol,
                     topLeft = Offset(bb.screenX - barW / 2f, barY),
                     size = Size(barW * hpFrac, 7f),
                     cornerRadius = CornerRadius(3f, 3f),
@@ -805,7 +860,11 @@ fun FirstPersonArenaCanvas(
                         textSize = (22f * (520f / bb.perpDist).coerceIn(0.65f, 1.1f))
                         isFakeBoldText = true
                         setShadowLayer(4f, 0f, 1f, android.graphics.Color.BLACK)
-                        color = if (enemy.kind == EntityKind.TIGER_BOSS) android.graphics.Color.YELLOW else android.graphics.Color.WHITE
+                        color = when {
+                            enemy.kind == EntityKind.TIGER_BOSS -> android.graphics.Color.YELLOW
+                            enemy.teamId == TeamId.BLUE -> android.graphics.Color.CYAN
+                            else -> android.graphics.Color.WHITE
+                        }
                     }
                     drawContext.canvas.nativeCanvas.drawText(bb.label, bb.screenX, barY - 8f, np)
                 }
@@ -930,19 +989,51 @@ fun FirstPersonArenaCanvas(
             // Helmet / Head
             drawCircle(Color(0xFF0F172A), radius = 24f, center = Offset(heroX, heroFootY - 140f))
             drawCircle(skin.accentColor, radius = 24f, center = Offset(heroX, heroFootY - 140f), style = Stroke(width = 3f))
-            // Parachute canopy silhouette when skydiving with held parachute!
-            if (engine.matchPhase == com.example.model.MatchPhase.SKYDIVING && engine.parachuteDeployed && engine.parachuteHeld) {
-                drawArc(
-                    color = KaosElectricCyan,
-                    startAngle = 180f,
-                    sweepAngle = 180f,
-                    useCenter = true,
-                    topLeft = Offset(heroX - 110f, heroFootY - 290f),
-                    size = Size(220f, 95f),
+            // Custom Glider canopy when skydiving with held parachute!
+            if (engine.matchPhase == com.example.model.MatchPhase.SKYDIVING) {
+                // Streams radiating from BOTH hands while falling!
+                drawHandContrails(
+                    style = engine.contrailStyle,
+                    leftHand = Offset(heroX - 42f, heroFootY - 98f),
+                    rightHand = Offset(heroX + 42f, heroFootY - 98f),
+                    worldTime = engine.worldTime,
+                    scale = 0.85f,
                 )
-                drawLine(Color.White, Offset(heroX - 95f, heroFootY - 242f), Offset(heroX - 24f, heroFootY - 118f), 2.5f)
-                drawLine(Color.White, Offset(heroX + 95f, heroFootY - 242f), Offset(heroX + 24f, heroFootY - 118f), 2.5f)
+                if (engine.parachuteDeployed && engine.parachuteHeld) {
+                    drawGliderCanopy(
+                        style = engine.gliderStyle,
+                        cx = heroX,
+                        topY = heroFootY - 298f,
+                        width = 240f,
+                        height = 104f,
+                        worldTime = engine.worldTime,
+                    )
+                    drawLine(Color.White, Offset(heroX - 95f, heroFootY - 238f), Offset(heroX - 24f, heroFootY - 118f), 2.5f)
+                    drawLine(Color.White, Offset(heroX + 95f, heroFootY - 238f), Offset(heroX + 24f, heroFootY - 118f), 2.5f)
+                }
             }
+            // Show swinging pickaxe in third person
+            if (engine.pickaxeSwingTimer > 0f) {
+                val pFrac = 1f - (engine.pickaxeSwingTimer / 0.32f).coerceIn(0f, 1f)
+                drawPickaxeVisual(
+                    style = engine.pickaxeStyle,
+                    pivot = Offset(heroX + 32f, heroFootY - 82f),
+                    sizePx = 92f,
+                    swingAngleDeg = -55f + pFrac * 125f,
+                    worldTime = engine.worldTime,
+                )
+            }
+        } else if (engine.pickaxeSwingTimer > 0f || (p.activeWeapon.type == WeaponType.UNARMED && !p.hasMythicHammer && engine.matchPhase == MatchPhase.PLAYING)) {
+            val swingFrac = if (engine.pickaxeSwingTimer > 0f) 1f - (engine.pickaxeSwingTimer / 0.32f).coerceIn(0f, 1f) else 0f
+            val bobY = abs(cos(engine.worldTime * 7f)) * 10f * movingFrac.coerceAtMost(1f)
+            val swingRot = if (engine.pickaxeSwingTimer > 0f) -32f - sin(swingFrac * PI.toFloat()) * 68f else -24f + sin(engine.worldTime * 3.5f) * 4f
+            drawPickaxeVisual(
+                style = engine.pickaxeStyle,
+                pivot = Offset(w * 0.78f, h * 0.96f + bobY),
+                sizePx = (h * 0.44f).coerceIn(130f, 240f),
+                swingAngleDeg = swingRot,
+                worldTime = engine.worldTime,
+            )
         } else if (p.activeWeapon.type != WeaponType.UNARMED || p.hasMythicHammer) {
             drawFpvWeaponViewmodel(
                 player = p,
@@ -982,8 +1073,261 @@ fun FirstPersonArenaCanvas(
                 ),
             )
         }
+        if (isDropping) {
+            if (!isThirdPerson && engine.matchPhase == MatchPhase.SKYDIVING) {
+                // First-person skydiving: contrail streams rushing straight from BOTH hands!
+                drawHandContrails(
+                    style = engine.contrailStyle,
+                    leftHand = Offset(w * 0.14f, h * 0.90f),
+                    rightHand = Offset(w * 0.86f, h * 0.90f),
+                    worldTime = engine.worldTime,
+                    scale = 1.65f,
+                )
+            }
+            drawSpeedLines(
+                engine.worldTime,
+                1.35f,
+                if (engine.parachuteDeployed && !engine.parachuteHeld) KaosDangerRed else engine.contrailStyle.primaryColor,
+            )
+        }
         if (engine.skyBeamFlash > 0f) {
             drawRect(Color.White.copy(alpha = (engine.skyBeamFlash / 1.6f).coerceIn(0f, 0.75f)))
+        }
+    }
+}
+
+private fun DrawScope.drawIndoorArenaCeiling(
+    px: Float,
+    angle: Float,
+    worldTime: Float,
+    horizonY: Float,
+    arenaMap: com.example.model.ArenaMap,
+) {
+    val w = size.width
+    val sideRatio = ((px - GameEngine.ARENA_LEFT) / (GameEngine.ARENA_RIGHT - GameEngine.ARENA_LEFT)).coerceIn(0f, 1f)
+    val glowColor = lerp(arenaMap.ceilingGlowA, arenaMap.ceilingGlowB, sideRatio)
+    // Structural ceiling trusses radiating toward vanishing point
+    val cx = w * 0.5f
+    val beamCount = 7
+    for (i in 0..beamCount) {
+        val frac = i / beamCount.toFloat()
+        val topX = (frac * w + ((-angle * 220f) % (w / beamCount)))
+        drawLine(
+            color = Color(0xFF1E293B),
+            start = Offset(topX, 0f),
+            end = Offset(cx + (topX - cx) * 0.25f, horizonY),
+            strokeWidth = 6f,
+        )
+    }
+    // Horizontal glowing roof light ribs
+    for (r in 1..4) {
+        val ry = (r * r / 16f) * horizonY * 0.88f
+        val pulse = 0.55f + 0.35f * sin(worldTime * 3.0f + r)
+        drawLine(
+            color = glowColor.copy(alpha = 0.28f * pulse),
+            start = Offset(w * 0.12f, ry),
+            end = Offset(w * 0.88f, ry),
+            strokeWidth = 3f + r * 1.4f,
+        )
+        drawLine(
+            color = Color.White.copy(alpha = 0.35f * pulse),
+            start = Offset(w * 0.22f, ry),
+            end = Offset(w * 0.78f, ry),
+            strokeWidth = 1.5f,
+        )
+    }
+}
+
+private fun DrawScope.drawAerialDescentView(
+    engine: GameEngine,
+    sprites: FpvSprites,
+    p: Combatant,
+) {
+    val w = size.width
+    val h = size.height
+    val cx = w * 0.5f
+    val cy = h * 0.5f
+    val altFrac = (engine.altitudeMeters / 180f).coerceIn(0f, 1f)
+    // Zoom smoothly from high above (0.34x) right down to ground level (1.02x)!
+    val zoom = 0.34f + (1f - altFrac) * 0.68f
+    val camX = if (engine.matchPhase == MatchPhase.AIRCRAFT_DROP) engine.aircraftX else p.x
+    val camY = if (engine.matchPhase == MatchPhase.AIRCRAFT_DROP) engine.aircraftY else p.y
+
+    // Deep sky/ocean backdrop beyond island
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF0E7490), Color(0xFF082F49)),
+            center = Offset(cx, cy),
+            radius = size.maxDimension * 0.9f,
+        )
+    )
+
+    translate(left = cx, top = cy) {
+        scale(scale = zoom, pivot = Offset.Zero) {
+            translate(left = -camX, top = -camY) {
+                // Lush green island base + central painted map below!
+                drawRect(
+                    color = Color(0xFF15803D),
+                    topLeft = Offset(GameEngine.ISLAND_MARGIN, GameEngine.ISLAND_MARGIN),
+                    size = Size(GameEngine.WORLD_SIZE - GameEngine.ISLAND_MARGIN * 2f, GameEngine.WORLD_SIZE - GameEngine.ISLAND_MARGIN * 2f),
+                )
+                drawImage(
+                    image = sprites.groundMap,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(sprites.groundMap.width, sprites.groundMap.height),
+                    dstOffset = IntOffset(GameEngine.CORE_MAP_OFFSET.toInt(), GameEngine.CORE_MAP_OFFSET.toInt()),
+                    dstSize = IntSize(GameEngine.CORE_MAP_SIZE.toInt(), GameEngine.CORE_MAP_SIZE.toInt()),
+                )
+
+                // Draw blue lakes, bridges & landmarks clearly visible from above
+                engine.mapProps.forEach { prop ->
+                    when (prop.kind) {
+                        MapPropKind.WATER_LAKE, MapPropKind.OASIS_POOL -> {
+                            drawOval(
+                                color = Color(0xFF0EA5E9),
+                                topLeft = Offset(prop.x - prop.radius, prop.y - prop.radius * 0.72f),
+                                size = Size(prop.radius * 2f, prop.radius * 1.44f),
+                            )
+                        }
+                        MapPropKind.WOOD_BRIDGE_H -> {
+                            drawRect(Color(0xFFB45309), Offset(prop.x - prop.radius, prop.y - 44f), Size(prop.radius * 2f, 88f))
+                        }
+                        MapPropKind.WOOD_BRIDGE_V -> {
+                            drawRect(Color(0xFFB45309), Offset(prop.x - 44f, prop.y - prop.radius), Size(88f, prop.radius * 2f))
+                        }
+                        MapPropKind.FOREST_TREE, MapPropKind.PINE_TREE -> {
+                            drawCircle(Color(0xFF166534), prop.radius * 0.9f, Offset(prop.x, prop.y))
+                            drawCircle(Color(0xFF22C55E), prop.radius * 0.62f, Offset(prop.x - 8f, prop.y - 8f))
+                        }
+                        else -> Unit
+                    }
+                }
+
+                // Glowing chests below so players can steer directly toward loot!
+                engine.chests.filter { !it.opened }.forEach { ch ->
+                    val pulse = 0.6f + 0.4f * sin(engine.worldTime * 5f + ch.glowPhase)
+                    drawCircle(KaosGoldBright.copy(alpha = 0.45f * pulse), 48f, Offset(ch.x, ch.y))
+                    drawCircle(KaosGoldBright, 20f, Offset(ch.x, ch.y))
+                }
+
+                // Storm safe ring
+                drawCircle(KaosElectricCyan.copy(alpha = 0.45f), engine.stormRadius, Offset(engine.stormCenterX, engine.stormCenterY), style = Stroke(width = 24f))
+
+                // Other bots falling from above with shadows & parachutes!
+                engine.combatants.forEach { bot ->
+                    if (!bot.alive || bot.kind != EntityKind.BOT || bot.dropAltitude <= 0f) return@forEach
+                    val bAlt = (bot.dropAltitude / 180f).coerceIn(0f, 1f)
+                    val bScale = 1f + bAlt * 0.9f
+                    val shadowOff = bAlt * 110f
+                    drawCircle(Color(0x55000000), 22f, Offset(bot.x + shadowOff * 0.5f, bot.y + shadowOff))
+                    val idx = (bot.id.hashCode() and 0x7fffffff) % sprites.botsRed.size
+                    val spr = sprites.botsRed[idx]
+                    val drawSz = 62f * bScale
+                    drawImage(
+                        image = spr,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(spr.width, spr.height),
+                        dstOffset = IntOffset((bot.x - drawSz / 2f).toInt(), (bot.y - drawSz / 2f - bAlt * 65f).toInt()),
+                        dstSize = IntSize(drawSz.toInt(), drawSz.toInt()),
+                    )
+                    if (bot.dropParachuteOpen) {
+                        drawOval(
+                            color = KaosDangerRed.copy(alpha = 0.9f),
+                            topLeft = Offset(bot.x - 42f * bScale, bot.y - 54f * bScale - bAlt * 65f),
+                            size = Size(84f * bScale, 44f * bScale),
+                        )
+                    }
+                }
+
+                // Ground drop shadow & glowing landing crosshair right under player
+                if (engine.matchPhase == MatchPhase.SKYDIVING) {
+                    val pulse = 0.7f + 0.3f * sin(engine.worldTime * 8f)
+                    val targetR = 72f + altFrac * 90f
+                    drawCircle(Color(0x45000000), 34f, Offset(p.x + altFrac * 60f, p.y + altFrac * 95f))
+                    drawCircle(KaosElectricCyan.copy(alpha = 0.65f * pulse), targetR, Offset(p.x, p.y), style = Stroke(width = 8f))
+                    drawCircle(KaosGoldBright, 16f, Offset(p.x, p.y))
+                } else {
+                    // Flight path dashed line for Sibertron plane!
+                    drawLine(
+                        color = KaosGoldBright.copy(alpha = 0.7f),
+                        start = Offset(engine.aircraftStartX, engine.aircraftStartY),
+                        end = Offset(engine.aircraftEndX, engine.aircraftEndY),
+                        strokeWidth = 10f,
+                    )
+                }
+            }
+        }
+    }
+
+    // Center hovering skydiver OR Sibertron aircraft viewed from high above!
+    if (engine.matchPhase == MatchPhase.AIRCRAFT_DROP) {
+        val deg = (engine.aircraftAngle * 180.0 / PI).toFloat()
+        rotate(degrees = deg, pivot = Offset(cx, cy)) {
+            val wings = Path().apply {
+                moveTo(cx + 24f, cy)
+                lineTo(cx - 42f, cy - 108f)
+                lineTo(cx - 72f, cy - 100f)
+                lineTo(cx - 26f, cy)
+                lineTo(cx - 72f, cy + 100f)
+                lineTo(cx - 42f, cy + 108f)
+                close()
+            }
+            drawPath(wings, Color(0xFF0284C7))
+            drawPath(wings, KaosElectricCyan, style = Stroke(width = 4f))
+            drawRoundRect(Color(0xFFE2E8F0), Offset(cx - 84f, cy - 28f), Size(168f, 56f), CornerRadius(28f, 28f))
+            drawRoundRect(Color(0xFF0F172A), Offset(cx + 28f, cy - 18f), Size(32f, 36f), CornerRadius(8f, 8f))
+            drawCircle(KaosDangerRed, 5.5f, Offset(cx + 44f, cy - 7f))
+            drawCircle(KaosDangerRed, 5.5f, Offset(cx + 44f, cy + 7f))
+            drawCircle(Color(0xFFF59E0B), 20f, Offset(cx - 90f, cy))
+        }
+    } else {
+        // Steering tilt shows player clearly gliding in any direction!
+        val tiltDeg = (engine.moveInputX * 22f).coerceIn(-24f, 24f)
+        val bobY = sin(engine.worldTime * 11f) * 6f
+        val heroScale = 1.0f + altFrac * 0.45f
+        val heroSz = 86f * heroScale
+        rotate(degrees = tiltDeg, pivot = Offset(cx, cy + bobY)) {
+            // Energetic hand-contrail streams shooting from BOTH hands while skydiving from the plane!
+            drawHandContrails(
+                style = engine.contrailStyle,
+                leftHand = Offset(cx - heroSz * 0.44f, cy - heroSz * 0.04f + bobY),
+                rightHand = Offset(cx + heroSz * 0.44f, cy - heroSz * 0.04f + bobY),
+                worldTime = engine.worldTime,
+                scale = heroScale,
+            )
+            // Player diving sprite
+            drawImage(
+                image = sprites.playerBlue,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(sprites.playerBlue.width, sprites.playerBlue.height),
+                dstOffset = IntOffset((cx - heroSz / 2f).toInt(), (cy - heroSz / 2f + bobY).toInt()),
+                dstSize = IntSize(heroSz.toInt(), heroSz.toInt()),
+            )
+            // Custom selected Glider canopy directly above the skydiver
+            if (engine.parachuteDeployed && engine.parachuteHeld) {
+                drawGliderCanopy(
+                    style = engine.gliderStyle,
+                    cx = cx,
+                    topY = cy - 92f * heroScale + bobY,
+                    width = 166f * heroScale,
+                    height = 82f * heroScale,
+                    worldTime = engine.worldTime,
+                )
+            }
+        }
+        // Rush of high-altitude wind lines radiating outward from the falling player!
+        val lineCol = if (engine.parachuteDeployed && !engine.parachuteHeld) KaosDangerRed else Color.White
+        for (i in 0 until 16) {
+            val a = i * (2f * PI.toFloat() / 16f) + sin(engine.worldTime * 2f + i) * 0.08f
+            val r1 = ((engine.worldTime * 480f + i * 73f) % (size.maxDimension * 0.48f)) + 80f
+            val r2 = r1 + (if (engine.parachuteHeld) 48f else 95f)
+            drawLine(
+                color = lineCol.copy(alpha = 0.28f),
+                start = Offset(cx + cos(a) * r1, cy + sin(a) * r1),
+                end = Offset(cx + cos(a) * r2, cy + sin(a) * r2),
+                strokeWidth = if (engine.parachuteHeld) 2.5f else 4f,
+                cap = StrokeCap.Round,
+            )
         }
     }
 }
@@ -1014,23 +1358,68 @@ private fun zonePalette(zone: MapZone, inStorm: Boolean): ZonePalette {
 private fun DrawScope.drawScrollingSky(angle: Float, worldTime: Float, horizonY: Float, inStorm: Boolean) {
     val wrap = size.width * 2f
     val sunX = (((-angle / (2f * PI.toFloat())) * wrap + size.width * 0.5f) % wrap + wrap) % wrap - size.width * 0.5f
-    if (sunX > -100f && sunX < size.width + 100f) {
+    val sunY = horizonY * 0.32f
+    if (sunX > -160f && sunX < size.width + 160f) {
         val sunColor = if (inStorm) KaosElectricCyan else KaosGoldBright
+        // Volumetric diagonal sun rays
+        if (!inStorm) {
+            for (r in -2..2) {
+                val raySpread = r * 88f + sin(worldTime * 0.5f + r) * 14f
+                drawLine(
+                    color = sunColor.copy(alpha = 0.08f),
+                    start = Offset(sunX, sunY),
+                    end = Offset(sunX + raySpread * 2.2f, horizonY + 12f),
+                    strokeWidth = 28f - abs(r) * 3f,
+                )
+            }
+        }
         drawCircle(
-            brush = Brush.radialGradient(listOf(sunColor.copy(alpha = 0.65f), Color.Transparent), Offset(sunX, horizonY * 0.34f), 96f),
-            radius = 96f,
-            center = Offset(sunX, horizonY * 0.34f),
+            brush = Brush.radialGradient(listOf(sunColor.copy(alpha = 0.72f), sunColor.copy(alpha = 0.16f), Color.Transparent), Offset(sunX, sunY), 135f),
+            radius = 135f,
+            center = Offset(sunX, sunY),
         )
-        drawCircle(Color.White, 24f, Offset(sunX, horizonY * 0.34f))
+        drawCircle(Color.White.copy(alpha = 0.95f), 26f, Offset(sunX, sunY))
     }
 
-    // Parallax drifting clouds so the world always feels alive!
-    for (i in 0 until 5) {
-        val rawX = ((i * 340f + worldTime * (14f + i * 3f) - angle * 260f) % (size.width + 260f) + (size.width + 260f)) % (size.width + 260f) - 130f
-        val cy = horizonY * (0.22f + (i % 3) * 0.16f)
-        drawOval(Color.White.copy(alpha = 0.20f), Offset(rawX, cy), Size(140f + i * 18f, 34f))
-        drawOval(Color.White.copy(alpha = 0.14f), Offset(rawX + 35f, cy - 12f), Size(90f, 28f))
+    // Soft distant mountain silhouette along the horizon for richer parallax depth
+    val mountainColor = if (inStorm) Color(0xFF0A2A43).copy(alpha = 0.55f) else Color(0xFF0F3D5E).copy(alpha = 0.24f)
+    val mtSpan = 220f
+    val mtOffset = ((-angle * 210f) % mtSpan + mtSpan) % mtSpan
+    var mx = -mtSpan + mtOffset
+    var idx = 0
+    while (mx < size.width + mtSpan) {
+        val peakH = 26f + ((idx * 37) % 34)
+        drawOval(
+            color = mountainColor,
+            topLeft = Offset(mx, horizonY - peakH * 0.68f),
+            size = Size(mtSpan * 1.15f, peakH * 1.5f),
+        )
+        mx += mtSpan * 0.78f
+        idx++
     }
+
+    // Layered sunlit drifting clouds
+    val cloudTint = if (inStorm) Color(0xFF38BDF8).copy(alpha = 0.15f) else Color.White.copy(alpha = 0.26f)
+    for (i in 0 until 7) {
+        val rawX = ((i * 290f + worldTime * (12f + (i % 4) * 3.5f) - angle * (220f + (i % 2) * 55f)) % (size.width + 320f) + (size.width + 320f)) % (size.width + 320f) - 160f
+        val cy = horizonY * (0.16f + (i % 3) * 0.16f)
+        val cw = 130f + (i % 4) * 26f
+        // Warm shadow belly
+        drawOval(Color(0xFF0F172A).copy(alpha = if (inStorm) 0.16f else 0.06f), Offset(rawX + 6f, cy + 8f), Size(cw, 28f))
+        drawOval(cloudTint, Offset(rawX, cy), Size(cw, 34f))
+        drawOval(cloudTint.copy(alpha = cloudTint.alpha * 0.78f), Offset(rawX + cw * 0.2f, cy - 13f), Size(cw * 0.64f, 28f))
+    }
+
+    // Crisp luminous horizon atmospheric band
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, (if (inStorm) KaosElectricCyan else Color.White).copy(alpha = 0.18f)),
+            startY = (horizonY - 34f).coerceAtLeast(0f),
+            endY = horizonY + 8f,
+        ),
+        topLeft = Offset(0f, (horizonY - 34f).coerceAtLeast(0f)),
+        size = Size(size.width, 42f),
+    )
 }
 
 private fun DrawScope.drawPerspectiveFloorStripes(
@@ -1043,24 +1432,40 @@ private fun DrawScope.drawPerspectiveFloorStripes(
 ) {
     val floorH = size.height - horizonY
     if (floorH <= 1f) return
-    val phase = ((px * cos(angle) + py * sin(angle)) / 140f) % 1f
-    val stripeColor = lerp(groundFar, groundNear, 0.3f).copy(alpha = 0.32f)
-    for (i in 1..8) {
-        val t = (i + (1f - phase)) / 9f
-        val y = horizonY + floorH * (t * t)
-        drawLine(stripeColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 2f + t * 3f)
+    val phase = ((px * cos(angle) + py * sin(angle)) / 120f) % 1f
+    val stripeColor = lerp(groundFar, groundNear, 0.35f).copy(alpha = 0.28f)
+    val bandTint = lerp(groundNear, Color.Black, 0.22f).copy(alpha = 0.09f)
+    for (i in 0..9) {
+        val t0 = (i + (1f - phase)) / 10f
+        val t1 = (i + 0.5f + (1f - phase)) / 10f
+        val y0 = horizonY + floorH * (t0 * t0)
+        val y1 = (horizonY + floorH * (t1 * t1)).coerceAtMost(size.height)
+        if (i % 2 == 0 && y1 > y0) {
+            drawRect(color = bandTint, topLeft = Offset(0f, y0), size = Size(size.width, y1 - y0))
+        }
+        drawLine(stripeColor, Offset(0f, y0), Offset(size.width, y0), strokeWidth = 1.6f + t0 * 2.8f)
     }
     // Subtle converging ground rays
     val panShift = ((angle * 160f) % 120f)
-    for (i in -4..4) {
-        val bottomX = size.width * 0.5f + i * 240f - panShift
+    for (i in -5..5) {
+        val bottomX = size.width * 0.5f + i * 220f - panShift
         drawLine(
-            color = stripeColor.copy(alpha = 0.18f),
+            color = stripeColor.copy(alpha = 0.16f),
             start = Offset(size.width * 0.5f, horizonY),
             end = Offset(bottomX, size.height),
-            strokeWidth = 2f,
+            strokeWidth = 1.8f,
         )
     }
+    // Soft sun-lit floor sheen near horizon
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.White.copy(alpha = 0.12f), Color.Transparent),
+            startY = horizonY,
+            endY = (horizonY + floorH * 0.25f).coerceAtMost(size.height),
+        ),
+        topLeft = Offset(0f, horizonY),
+        size = Size(size.width, (floorH * 0.25f).coerceAtLeast(1f)),
+    )
 }
 
 private fun DrawScope.drawSpeedLines(worldTime: Float, intensity: Float, color: Color) {

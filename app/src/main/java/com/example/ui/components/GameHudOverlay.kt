@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import com.example.engine.GameEngine
 import com.example.model.EntityKind
 import com.example.model.GameHudState
+import com.example.model.GameMode
+import com.example.model.TeamId
 import com.example.ui.theme.KaosDangerRed
 import com.example.ui.theme.KaosElectricCyan
 import com.example.ui.theme.KaosEmerald
@@ -79,6 +81,7 @@ fun GameHudOverlay(
     onToggleCamera: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onOpenOrbxShop: () -> Unit = {},
+    onStartTeamQuiz: () -> Unit = {},
     onExitToLobby: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -195,7 +198,7 @@ fun GameHudOverlay(
             }
         }
 
-        // === TOP CENTER: Global Announcements (Golden Skin / Mythic Hammer / Boss) ===
+        // === TOP CENTER: Team Arena Scoreboard + Global Announcements ===
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -203,6 +206,80 @@ fun GameHudOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (hud.gameMode == GameMode.TEAM_ARENA) {
+                val totalSec = hud.teamMatchTimeRemaining.toInt().coerceAtLeast(0)
+                val mm = totalSec / 60
+                val ss = (totalSec % 60).toString().padStart(2, '0')
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xEE071120))
+                        .border(2.dp, KaosElectricCyan.copy(alpha = 0.85f), RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 5.dp)
+                        .testTag("team_scoreboard_pill"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "الأزرق ${hud.blueScore}",
+                        color = Color(0xFF38BDF8),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = ":",
+                        color = KaosIceWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = "${hud.redScore} الأحمر",
+                        color = Color(0xFFF87171),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = "• $mm:$ss • الهدف ${hud.teamTargetScore}",
+                        color = KaosGoldBright,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (hud.activeQuiz == null && hud.playerRespawnRemaining <= 0f) {
+                    Row(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    if (hud.isUnarmed) {
+                                        listOf(Color(0xFFF59E0B), Color(0xFF0EA5E9))
+                                    } else {
+                                        listOf(Color(0xEE0F172A), Color(0xEE0369A1))
+                                    },
+                                ),
+                            )
+                            .border(
+                                width = if (hud.isUnarmed) 2.2.dp else 1.5.dp,
+                                color = if (hud.isUnarmed) Color.White else KaosGoldBright,
+                                shape = RoundedCornerShape(50),
+                            )
+                            .clickable { onStartTeamQuiz() }
+                            .padding(horizontal = 16.dp)
+                            .testTag("team_arena_quiz_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OrbxCoinIcon(size = 20.dp)
+                        Text(
+                            text = if (hud.isUnarmed) "أجب للسلاح الأول (+20 ORBX)" else "سؤال (+20 ORBX وسلاح)",
+                            color = if (hud.isUnarmed) Color(0xFF041221) else KaosGoldBright,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                }
+            }
             AnimatedVisibility(
                 visible = hud.banner != null,
                 enter = fadeIn(),
@@ -253,7 +330,7 @@ fun GameHudOverlay(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-            } else if (hud.inStorm) {
+            } else if (hud.inStorm && hud.gameMode != GameMode.TEAM_ARENA) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
@@ -312,18 +389,20 @@ fun GameHudOverlay(
                 frameTick = frameTick,
                 modifier = Modifier.size(96.dp),
             )
-            // Hammer collection icons
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusChip(
-                    label = "الزرقاء",
-                    active = hud.hasBlueHammer || hud.hasMythicHammer,
-                    color = KaosElectricCyan,
-                )
-                StatusChip(
-                    label = "السوداء",
-                    active = hud.hasBlackHammer || hud.hasMythicHammer,
-                    color = KaosTigerYellow,
-                )
+            // Hammer collection icons (Battle Royale only)
+            if (hud.gameMode != GameMode.TEAM_ARENA) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusChip(
+                        label = "الزرقاء",
+                        active = hud.hasBlueHammer || hud.hasMythicHammer,
+                        color = KaosElectricCyan,
+                    )
+                    StatusChip(
+                        label = "السوداء",
+                        active = hud.hasBlackHammer || hud.hasMythicHammer,
+                        color = KaosTigerYellow,
+                    )
+                }
             }
             if (hud.hasGoldenSkinActive) {
                 Row(
@@ -594,6 +673,26 @@ fun GameHudOverlay(
                 }
             }
         }
+
+        // === CENTER: Respawn Countdown Overlay in Team Arena ===
+        if (hud.gameMode == GameMode.TEAM_ARENA && hud.playerRespawnRemaining > 0f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xE8071120))
+                    .border(2.dp, Color(0xFF38BDF8), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
+                    .testTag("team_respawn_overlay"),
+            ) {
+                Text(
+                    text = "عودة للمعركة خلال ${kotlin.math.ceil(hud.playerRespawnRemaining.toDouble()).toInt().coerceAtLeast(1)} ث...",
+                    color = KaosGoldBright,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+        }
     }
 }
 
@@ -612,6 +711,87 @@ private fun MiniMap(
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
             if (tick < 0L) return@Canvas
+            if (engine.gameMode == GameMode.TEAM_ARENA) {
+                val arenaW = GameEngine.ARENA_RIGHT - GameEngine.ARENA_LEFT
+                val arenaH = GameEngine.ARENA_BOTTOM - GameEngine.ARENA_TOP
+                val scale = minOf(size.width / arenaW, size.height / arenaH)
+                val ox = (size.width - arenaW * scale) * 0.5f
+                val oy = (size.height - arenaH * scale) * 0.5f
+                fun mx(wx: Float) = ox + (wx - GameEngine.ARENA_LEFT) * scale
+                fun my(wy: Float) = oy + (wy - GameEngine.ARENA_TOP) * scale
+
+                // Sealed indoor arena floor themed by chosen ArenaMap
+                val mapTheme = engine.arenaMap
+                drawRect(
+                    color = mapTheme.floorWestColor,
+                    topLeft = Offset(ox, oy),
+                    size = androidx.compose.ui.geometry.Size(arenaW * scale * 0.5f, arenaH * scale),
+                )
+                drawRect(
+                    color = mapTheme.floorEastColor,
+                    topLeft = Offset(ox + arenaW * scale * 0.5f, oy),
+                    size = androidx.compose.ui.geometry.Size(arenaW * scale * 0.5f, arenaH * scale),
+                )
+                // Steel enclosing wall outline
+                drawRect(
+                    color = mapTheme.accentColor.copy(alpha = 0.95f),
+                    topLeft = Offset(ox, oy),
+                    size = androidx.compose.ui.geometry.Size(arenaW * scale, arenaH * scale),
+                    style = Stroke(width = 2.2f),
+                )
+                // Center line & circle
+                val midX = ox + arenaW * scale * 0.5f
+                val midY = oy + arenaH * scale * 0.5f
+                drawLine(Color.White.copy(alpha = 0.45f), Offset(midX, oy), Offset(midX, oy + arenaH * scale), strokeWidth = 1.2f)
+                drawCircle(Color.White.copy(alpha = 0.45f), radius = arenaH * scale * 0.14f, center = Offset(midX, midY), style = Stroke(width = 1.2f))
+
+                // Tactical cover walls
+                engine.walls.forEach { w ->
+                    drawRect(
+                        color = Color(0xFF334155),
+                        topLeft = Offset(mx(w.left), my(w.top)),
+                        size = androidx.compose.ui.geometry.Size((w.right - w.left) * scale, (w.bottom - w.top) * scale),
+                    )
+                }
+
+                // Indoor quiz chests
+                engine.chests.filter { !it.opened }.forEach { ch ->
+                    drawCircle(KaosGoldBright, 2.2f, Offset(mx(ch.x), my(ch.y)))
+                }
+
+                // Center Minigun
+                if (engine.centerMinigun.available) {
+                    drawCircle(KaosGoldBright.copy(alpha = 0.45f), 5.5f, Offset(mx(engine.centerMinigun.x), my(engine.centerMinigun.y)))
+                    drawCircle(KaosGoldBright, 3.0f, Offset(mx(engine.centerMinigun.x), my(engine.centerMinigun.y)))
+                }
+
+                // Teammates (Blue) & Enemies (Red)
+                engine.combatants.filter { it.alive && it.kind == EntityKind.BOT }.forEach { bot ->
+                    val dotColor = if (bot.teamId == TeamId.BLUE) Color(0xFF38BDF8) else Color(0xFFF87171)
+                    drawCircle(dotColor, 2.8f, Offset(mx(bot.x), my(bot.y)))
+                }
+
+                // Player arrow
+                engine.player?.takeIf { it.alive }?.let { p ->
+                    val px = mx(p.x)
+                    val py = my(p.y)
+                    val cosA = kotlin.math.cos(p.angle)
+                    val sinA = kotlin.math.sin(p.angle)
+                    val tip = Offset(px + cosA * 6.5f, py + sinA * 6.5f)
+                    val left = Offset(px - cosA * 3.5f - sinA * 4f, py - sinA * 3.5f + cosA * 4f)
+                    val right = Offset(px - cosA * 3.5f + sinA * 4f, py - sinA * 3.5f - cosA * 4f)
+                    val arrow = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(tip.x, tip.y)
+                        lineTo(left.x, left.y)
+                        lineTo(right.x, right.y)
+                        close()
+                    }
+                    drawPath(arrow, KaosElectricCyan)
+                    drawCircle(Color.White, 2.4f, Offset(px, py))
+                }
+                return@Canvas
+            }
+
             val s = size.width / GameEngine.WORLD_SIZE
 
             // Lush bright grassy island base

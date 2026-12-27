@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
@@ -72,6 +73,7 @@ fun TouchControlsOverlay(
     onDash: () -> Unit,
     onToggleFocusCharge: () -> Unit,
     onUseCard: (SupportCardType) -> Unit,
+    onSwingPickaxe: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -266,6 +268,35 @@ fun TouchControlsOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Dedicated Pickaxe (بيكاكس) Stone Breaker button — works anytime, even when unarmed!
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hud.isSwingingPickaxe) hud.pickaxeStyle.primaryColor else Color(0xCC0B1C36)
+                        )
+                        .border(2.dp, hud.pickaxeStyle.primaryColor, CircleShape)
+                        .clickable { onSwingPickaxe() }
+                        .testTag("swing_pickaxe_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.Construction,
+                            contentDescription = "مكسر أحجار (بيكاكس)",
+                            tint = if (hud.isSwingingPickaxe) KaosNavyDeep else hud.pickaxeStyle.accentColor,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Text(
+                            text = "بيكاكس",
+                            color = if (hud.isSwingingPickaxe) KaosNavyDeep else Color.White,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
                 val jumpReady = !hud.isJumping && hud.jumpCooldownFraction <= 0f
                 Box(
                     modifier = Modifier

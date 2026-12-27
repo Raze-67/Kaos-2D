@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
@@ -27,7 +28,10 @@ import com.example.R
 import com.example.engine.GameEngine
 import com.example.model.Combatant
 import com.example.model.EntityKind
+import com.example.model.GameMode
 import com.example.model.MapPropKind
+import com.example.model.MatchPhase
+import com.example.model.TeamId
 import com.example.model.WeaponType
 import com.example.ui.theme.KaosDangerRed
 import com.example.ui.theme.KaosElectricCyan
@@ -85,37 +89,46 @@ fun ArenaCanvas(
         val shakeX = if (engine.screenShake > 0.2f) (Random.nextFloat() - 0.5f) * engine.screenShake else 0f
         val shakeY = if (engine.screenShake > 0.2f) (Random.nextFloat() - 0.5f) * engine.screenShake else 0f
 
+        val isDropping = engine.matchPhase == MatchPhase.AIRCRAFT_DROP || engine.matchPhase == MatchPhase.SKYDIVING
+        val altFrac = if (isDropping) (engine.altitudeMeters / 180f).coerceIn(0f, 1f) else 0f
+        val zoom = if (isDropping) (0.36f + (1f - altFrac) * 0.64f) else 1f
         val offsetX = size.width / 2f - engine.cameraX + shakeX
         val offsetY = size.height / 2f - engine.cameraY + shakeY
+        val isIndoor = engine.gameMode == GameMode.TEAM_ARENA
 
-        // Deep turquoise ocean fill beyond map edges
+        // Deep turquoise ocean fill (or enclosed dark arena backdrop)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0xFF0E7490), Color(0xFF082F49)),
+                colors = if (isIndoor) listOf(Color(0xFF0F172A), Color(0xFF020617)) else listOf(Color(0xFF0E7490), Color(0xFF082F49)),
                 center = center,
                 radius = size.maxDimension * 0.9f,
             )
         )
 
+        scale(scale = zoom, pivot = center) {
         translate(left = offsetX, top = offsetY) {
-            // 1. Massive 5x Biome World Terrain (Green Forest / Ancient Ruins / Desert Dunes) + Central Painted Arena!
-            drawOuterBiomeTerrain(engine.worldTime)
+            if (isIndoor) {
+                drawIndoorTeamArenaFloor(engine.worldTime, engine.arenaMap)
+            } else {
+                // 1. Massive 5x Biome World Terrain (Green Forest / Ancient Ruins / Desert Dunes) + Central Painted Arena!
+                drawOuterBiomeTerrain(engine.worldTime)
 
-            drawImage(
-                image = sprites.groundMap,
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(sprites.groundMap.width, sprites.groundMap.height),
-                dstOffset = IntOffset(GameEngine.CORE_MAP_OFFSET.toInt(), GameEngine.CORE_MAP_OFFSET.toInt()),
-                dstSize = IntSize(GameEngine.CORE_MAP_SIZE.toInt(), GameEngine.CORE_MAP_SIZE.toInt()),
-            )
-            // Soft feathered border frame around the central painted island so it blends into the 3 outer biomes
-            drawRoundRect(
-                color = Color(0x552CE6FF),
-                topLeft = Offset(GameEngine.CORE_MAP_OFFSET - 8f, GameEngine.CORE_MAP_OFFSET - 8f),
-                size = Size(GameEngine.CORE_MAP_SIZE + 16f, GameEngine.CORE_MAP_SIZE + 16f),
-                cornerRadius = CornerRadius(48f, 48f),
-                style = Stroke(width = 16f),
-            )
+                drawImage(
+                    image = sprites.groundMap,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(sprites.groundMap.width, sprites.groundMap.height),
+                    dstOffset = IntOffset(GameEngine.CORE_MAP_OFFSET.toInt(), GameEngine.CORE_MAP_OFFSET.toInt()),
+                    dstSize = IntSize(GameEngine.CORE_MAP_SIZE.toInt(), GameEngine.CORE_MAP_SIZE.toInt()),
+                )
+                // Soft feathered border frame around the central painted island so it blends into the 3 outer biomes
+                drawRoundRect(
+                    color = Color(0x552CE6FF),
+                    topLeft = Offset(GameEngine.CORE_MAP_OFFSET - 8f, GameEngine.CORE_MAP_OFFSET - 8f),
+                    size = Size(GameEngine.CORE_MAP_SIZE + 16f, GameEngine.CORE_MAP_SIZE + 16f),
+                    cornerRadius = CornerRadius(48f, 48f),
+                    style = Stroke(width = 16f),
+                )
+            }
 
             // 1b. Culled Biome Props — Layer A: Ground-level Water Lakes, Oases & Wooden Bridges (drawn beneath characters!)
             val viewLeft = engine.cameraX - size.width * 0.65f - 320f
@@ -150,25 +163,29 @@ fun ArenaCanvas(
                     MapPropKind.FOREST_TREE -> {
                         val sway = sin(engine.worldTime * 1.8f + prop.variant * 1.3f) * 3.5f
                         drawOval(
-                            color = Color(0x3D000000),
-                            topLeft = Offset(prop.x - prop.radius * 0.92f + 10f, prop.y - prop.radius * 0.62f + 14f),
-                            size = Size(prop.radius * 1.84f, prop.radius * 1.34f),
+                            color = Color(0x45000000),
+                            topLeft = Offset(prop.x - prop.radius * 0.96f + 12f, prop.y - prop.radius * 0.64f + 16f),
+                            size = Size(prop.radius * 1.92f, prop.radius * 1.38f),
                         )
-                        drawCircle(Color(0xFF15803D), prop.radius * 0.98f, Offset(prop.x + sway * 0.4f, prop.y))
+                        drawCircle(Color(0xFF14532D), prop.radius * 1.02f, Offset(prop.x + sway * 0.3f, prop.y + 2f))
+                        drawCircle(Color(0xFF15803D), prop.radius * 0.96f, Offset(prop.x + sway * 0.4f, prop.y))
                         drawCircle(Color(0xFF22C55E), prop.radius * 0.76f, Offset(prop.x - prop.radius * 0.14f + sway, prop.y - prop.radius * 0.14f))
-                        drawCircle(Color(0xFF86EFAC), prop.radius * 0.36f, Offset(prop.x - prop.radius * 0.25f + sway, prop.y - prop.radius * 0.24f))
+                        drawCircle(Color(0xFF86EFAC), prop.radius * 0.38f, Offset(prop.x - prop.radius * 0.25f + sway, prop.y - prop.radius * 0.24f))
+                        drawCircle(Color(0xFFFEF08A).copy(alpha = 0.22f), prop.radius * 0.22f, Offset(prop.x - prop.radius * 0.32f + sway, prop.y - prop.radius * 0.32f))
                     }
                     MapPropKind.PINE_TREE -> {
                         val sway = sin(engine.worldTime * 1.6f + prop.variant * 1.7f) * 2.8f
                         drawOval(
-                            color = Color(0x3B000000),
-                            topLeft = Offset(prop.x - prop.radius * 0.78f + 10f, prop.y - prop.radius * 0.52f + 14f),
-                            size = Size(prop.radius * 1.56f, prop.radius * 1.1f),
+                            color = Color(0x42000000),
+                            topLeft = Offset(prop.x - prop.radius * 0.82f + 12f, prop.y - prop.radius * 0.54f + 16f),
+                            size = Size(prop.radius * 1.64f, prop.radius * 1.16f),
                         )
-                        drawCircle(Color(0xFF065F46), prop.radius * 0.88f, Offset(prop.x + sway * 0.3f, prop.y))
+                        drawCircle(Color(0xFF064E3B), prop.radius * 0.92f, Offset(prop.x + sway * 0.2f, prop.y + 2f))
+                        drawCircle(Color(0xFF065F46), prop.radius * 0.86f, Offset(prop.x + sway * 0.3f, prop.y))
                         drawCircle(Color(0xFF059669), prop.radius * 0.64f, Offset(prop.x + sway * 0.6f, prop.y - prop.radius * 0.08f))
                         drawCircle(Color(0xFF10B981), prop.radius * 0.42f, Offset(prop.x - prop.radius * 0.08f + sway, prop.y - prop.radius * 0.14f))
-                        drawCircle(Color(0xFF6EE7B7), prop.radius * 0.18f, Offset(prop.x - prop.radius * 0.12f + sway, prop.y - prop.radius * 0.18f))
+                        drawCircle(Color(0xFF6EE7B7), prop.radius * 0.20f, Offset(prop.x - prop.radius * 0.13f + sway, prop.y - prop.radius * 0.19f))
+                        drawCircle(Color(0xFFECFDF5).copy(alpha = 0.55f), prop.radius * 0.09f, Offset(prop.x - prop.radius * 0.18f + sway, prop.y - prop.radius * 0.22f))
                     }
                     MapPropKind.BOULDER_ROCK -> {
                         drawOval(
@@ -381,8 +398,12 @@ fun ArenaCanvas(
                     EntityKind.PLAYER -> sprites.playerBlue
                     EntityKind.TIGER_BOSS -> sprites.bossTiger
                     EntityKind.BOT -> {
-                        val idx = (c.id.hashCode().let { if (it < 0) -it else it }) % sprites.botsRed.size
-                        sprites.botsRed[idx]
+                        if (isIndoor && c.teamId == TeamId.BLUE) {
+                            sprites.playerBlue
+                        } else {
+                            val idx = (c.id.hashCode().let { if (it < 0) -it else it }) % sprites.botsRed.size
+                            sprites.botsRed[idx]
+                        }
                     }
                 }
                 drawSpriteCombatant(
@@ -566,26 +587,52 @@ fun ArenaCanvas(
                 }
             }
 
-            // 11d. Parachute canopy when skydiving
-            if (engine.matchPhase == com.example.model.MatchPhase.SKYDIVING && engine.parachuteDeployed && engine.parachuteHeld) {
+            // 11d. Parachute canopies & landing ring when skydiving!
+            if (engine.matchPhase == MatchPhase.SKYDIVING) {
+                engine.combatants.forEach { bot ->
+                    if (!bot.alive || bot.kind != EntityKind.BOT || !bot.dropParachuteOpen) return@forEach
+                    drawOval(
+                        color = KaosDangerRed.copy(alpha = 0.85f),
+                        topLeft = Offset(bot.x - 42f, bot.y - 34f - bot.dropAltitude * 0.4f),
+                        size = Size(84f, 52f),
+                    )
+                }
                 engine.player?.let { p ->
-                    drawOval(
-                        color = KaosElectricCyan.copy(alpha = 0.85f),
-                        topLeft = Offset(p.x - 52f, p.y - 34f),
-                        size = Size(104f, 68f),
+                    drawCircle(KaosElectricCyan.copy(alpha = 0.5f), 58f + altFrac * 68f, Offset(p.x, p.y), style = Stroke(width = 6f))
+                    drawHandContrails(
+                        style = engine.contrailStyle,
+                        leftHand = Offset(p.x - 28f, p.y + 4f),
+                        rightHand = Offset(p.x + 28f, p.y + 4f),
+                        worldTime = engine.worldTime,
+                        scale = 0.9f + altFrac * 0.4f,
                     )
-                    drawOval(
-                        color = Color.White,
-                        topLeft = Offset(p.x - 52f, p.y - 34f),
-                        size = Size(104f, 68f),
-                        style = Stroke(width = 3f),
-                    )
+                    if (engine.parachuteDeployed && engine.parachuteHeld) {
+                        drawGliderCanopy(
+                            style = engine.gliderStyle,
+                            cx = p.x,
+                            topY = p.y - 52f,
+                            width = 136f,
+                            height = 72f,
+                            worldTime = engine.worldTime,
+                        )
+                    }
                 }
             }
 
-            // 11c. Weapon-Specific ADS Reticles & Clutch Pistol Laser Beam!
+            // 11c. Weapon-Specific ADS Reticles, Clutch Pistol Laser Beam & Pickaxe Swing!
             engine.player?.takeIf { it.alive }?.let { p ->
                 drawWeaponAimingVisuals(p, engine)
+                if (engine.pickaxeSwingTimer > 0f) {
+                    val pFrac = 1f - (engine.pickaxeSwingTimer / 0.32f).coerceIn(0f, 1f)
+                    val baseDeg = (p.angle * 180.0 / PI).toFloat()
+                    drawPickaxeVisual(
+                        style = engine.pickaxeStyle,
+                        pivot = Offset(p.x + cos(p.angle) * 20f, p.y + sin(p.angle) * 20f),
+                        sizePx = 68f,
+                        swingAngleDeg = baseDeg - 55f + pFrac * 135f,
+                        worldTime = engine.worldTime,
+                    )
+                }
             }
 
             // 11d. X-RAY VISION: Holographic grid on walls + glowing neon-red outlines on ALL enemies!
@@ -593,9 +640,17 @@ fun ArenaCanvas(
                 drawXRayVision(p, engine)
             }
 
-            // 12. Shrinking Lightning Storm Circle
-            drawCircle(KaosElectricCyan.copy(alpha = 0.28f), engine.stormRadius, Offset(engine.stormCenterX, engine.stormCenterY), style = Stroke(width = 22f))
-            drawCircle(Color.White.copy(alpha = 0.92f), engine.stormRadius, Offset(engine.stormCenterX, engine.stormCenterY), style = Stroke(width = 4.5f))
+            // 12. Shrinking Lightning Storm Circle (Battle Royale only)
+            if (!isIndoor) {
+                drawCircle(KaosElectricCyan.copy(alpha = 0.28f), engine.stormRadius, Offset(engine.stormCenterX, engine.stormCenterY), style = Stroke(width = 22f))
+                drawCircle(Color.White.copy(alpha = 0.92f), engine.stormRadius, Offset(engine.stormCenterX, engine.stormCenterY), style = Stroke(width = 4.5f))
+            } else {
+                // Draw solid enclosed walls of the indoor Team Arena clearly!
+                engine.walls.forEach { w ->
+                    drawRect(w.color, Offset(w.left, w.top), Size(w.right - w.left, w.bottom - w.top))
+                    drawRect(w.borderColor, Offset(w.left, w.top), Size(w.right - w.left, w.bottom - w.top), style = Stroke(width = 3.5f))
+                }
+            }
 
             // 13. Floating Texts
             val textPaint = android.graphics.Paint().apply {
@@ -617,6 +672,7 @@ fun ArenaCanvas(
                 drawContext.canvas.nativeCanvas.drawText(ft.text, ft.x, ft.y, textPaint)
             }
         }
+        } // close scale block
 
         // 14. Blinding Sky Light Pillar on Mythic Hammer Fusion!
         if (engine.skyBeamFlash > 0f) {
@@ -635,6 +691,97 @@ fun ArenaCanvas(
             )
         }
     }
+}
+
+private fun DrawScope.drawIndoorTeamArenaFloor(
+    worldTime: Float,
+    arenaMap: com.example.model.ArenaMap,
+) {
+    val l = GameEngine.ARENA_LEFT
+    val r = GameEngine.ARENA_RIGHT
+    val t = GameEngine.ARENA_TOP
+    val b = GameEngine.ARENA_BOTTOM
+    val cx = GameEngine.ARENA_CENTER_X
+    val cy = GameEngine.ARENA_CENTER_Y
+    val width = r - l
+    val height = b - t
+
+    // Sealed floor base gradient themed by the chosen arena map
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(arenaMap.floorWestColor, arenaMap.floorMidColor, arenaMap.floorEastColor),
+            startX = l,
+            endX = r,
+        ),
+        topLeft = Offset(l, t),
+        size = Size(width, height),
+    )
+
+    // Tactical grid floor lines
+    val step = 100f
+    var gx = l
+    while (gx <= r) {
+        drawLine(Color(0x1FFFFFFF), Offset(gx, t), Offset(gx, b), strokeWidth = 1.5f)
+        gx += step
+    }
+    var gy = t
+    while (gy <= b) {
+        drawLine(Color(0x1FFFFFFF), Offset(l, gy), Offset(r, gy), strokeWidth = 1.5f)
+        gy += step
+    }
+
+    when (arenaMap) {
+        com.example.model.ArenaMap.SYMMETRIC_TOWN -> {
+            // Central asphalt road with dashed yellow stripes between mirrored houses
+            drawRect(Color(0xFF1E293B), Offset(cx - 320f, t + 16f), Size(640f, height - 32f))
+            var dy = t + 40f
+            while (dy < b - 60f) {
+                drawRect(Color(0xFFFACC15), Offset(cx - 6f, dy), Size(12f, 44f))
+                dy += 88f
+            }
+            // House porch pads
+            drawRect(Color(0xFF0EA5E9).copy(alpha = 0.2f), Offset(l + 40f, cy - 260f), Size(320f, 520f))
+            drawRect(Color(0xFFF97316).copy(alpha = 0.2f), Offset(r - 360f, cy - 260f), Size(320f, 520f))
+        }
+        com.example.model.ArenaMap.CARGO_YARD -> {
+            // Industrial dock lanes & amber hazard border stripes
+            drawRect(Color(0xFF020617).copy(alpha = 0.35f), Offset(l + 80f, t + 80f), Size(width - 160f, height - 160f))
+            var hx = l + 30f
+            while (hx < r - 60f) {
+                drawRect(Color(0xFFFACC15).copy(alpha = 0.55f), Offset(hx, t + 12f), Size(42f, 16f))
+                drawRect(Color(0xFFFACC15).copy(alpha = 0.55f), Offset(hx, b - 28f), Size(42f, 16f))
+                hx += 90f
+            }
+            drawCircle(Color(0xFFEF4444).copy(alpha = 0.28f), 190f, Offset(cx, cy), style = Stroke(width = 8f))
+        }
+        com.example.model.ArenaMap.DESERT_TOWER -> {
+            // Dusty oil refinery yard & dark oil ring under central tower
+            drawCircle(Color(0xFF1C1917).copy(alpha = 0.52f), 260f, Offset(cx, cy))
+            drawCircle(Color(0xFFF59E0B).copy(alpha = 0.72f), 260f, Offset(cx, cy), style = Stroke(width = 7f))
+            drawLine(Color(0xFFD97706).copy(alpha = 0.45f), Offset(l, cy), Offset(r, cy), strokeWidth = 10f)
+            drawLine(Color(0xFFD97706).copy(alpha = 0.45f), Offset(cx, t), Offset(cx, b), strokeWidth = 10f)
+        }
+        com.example.model.ArenaMap.TRAINING_HOUSE -> {
+            // Clean 3-lane shooting range stripes
+            val lane1Y = t + height * 0.33f
+            val lane2Y = t + height * 0.67f
+            drawLine(Color.White.copy(alpha = 0.5f), Offset(l + 30f, lane1Y), Offset(r - 30f, lane1Y), strokeWidth = 5f)
+            drawLine(Color.White.copy(alpha = 0.5f), Offset(l + 30f, lane2Y), Offset(r - 30f, lane2Y), strokeWidth = 5f)
+            drawRect(Color(0xFF22C55E).copy(alpha = 0.16f), Offset(cx - 260f, lane1Y + 8f), Size(520f, lane2Y - lane1Y - 16f))
+        }
+    }
+
+    // Blue & Red spawn zone overlays
+    drawRect(KaosElectricCyan.copy(alpha = 0.14f), Offset(l + 16f, t + 16f), Size(320f, height - 32f))
+    drawRect(KaosDangerRed.copy(alpha = 0.14f), Offset(r - 336f, t + 16f), Size(320f, height - 32f))
+
+    // Center pulsing beacon
+    val pulse = 0.7f + 0.3f * sin(worldTime * 3.5f)
+    drawCircle(arenaMap.accentColor.copy(alpha = 0.16f * pulse), 160f, Offset(cx, cy))
+    drawCircle(arenaMap.accentColor.copy(alpha = 0.6f), 160f, Offset(cx, cy), style = Stroke(width = 5f))
+
+    // Enclosed arena outer steel frame
+    drawRect(arenaMap.accentColor.copy(alpha = 0.75f), Offset(l, t), Size(width, height), style = Stroke(width = 12f))
 }
 
 private data class ArenaSprites(
@@ -959,68 +1106,97 @@ private fun DrawScope.drawTigerBraziers(worldTime: Float) {
 private fun DrawScope.drawAnimatedWaterLake(x: Float, y: Float, radius: Float, worldTime: Float, variant: Int) {
     val ripple1 = 0.5f + 0.5f * sin(worldTime * 2.4f + variant * 1.1f)
     val ripple2 = 0.5f + 0.5f * sin(worldTime * 2.4f + variant * 1.1f + 2.1f)
-    // Lush sandy/pebble shoreline ring
+    // Lush sandy/pebble shoreline ring + wet sand darkening
     drawOval(
-        color = Color(0xFFFEF08A).copy(alpha = 0.55f),
-        topLeft = Offset(x - radius * 1.16f, y - radius * 0.86f),
-        size = Size(radius * 2.32f, radius * 1.72f),
+        color = Color(0xFFFEF08A).copy(alpha = 0.62f),
+        topLeft = Offset(x - radius * 1.18f, y - radius * 0.88f),
+        size = Size(radius * 2.36f, radius * 1.76f),
+    )
+    drawOval(
+        color = Color(0xFFD97706).copy(alpha = 0.25f),
+        topLeft = Offset(x - radius * 1.10f, y - radius * 0.81f),
+        size = Size(radius * 2.20f, radius * 1.62f),
     )
     // Bright shallow turquoise rim
     drawOval(
-        color = Color(0xFF38BDF8).copy(alpha = 0.82f),
-        topLeft = Offset(x - radius * 1.06f, y - radius * 0.78f),
-        size = Size(radius * 2.12f, radius * 1.56f),
+        color = Color(0xFF38BDF8).copy(alpha = 0.88f),
+        topLeft = Offset(x - radius * 1.05f, y - radius * 0.77f),
+        size = Size(radius * 2.10f, radius * 1.54f),
+    )
+    // Animated shoreline white foam ring
+    drawOval(
+        color = Color.White.copy(alpha = 0.28f + ripple1 * 0.22f),
+        topLeft = Offset(x - radius * (1.02f - ripple1 * 0.03f), y - radius * (0.74f - ripple1 * 0.02f)),
+        size = Size(radius * (2.04f - ripple1 * 0.06f), radius * (1.48f - ripple1 * 0.04f)),
+        style = Stroke(width = 3.2f),
     )
     // Deep shimmering azure water center
     drawOval(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFF0EA5E9), Color(0xFF0284C7), Color(0xFF0369A1)),
-            center = Offset(x - radius * 0.1f, y - radius * 0.1f),
-            radius = radius * 1.05f,
+            colors = listOf(Color(0xFF0EA5E9), Color(0xFF0284C7), Color(0xFF0369A1), Color(0xFF0C4A6E)),
+            center = Offset(x - radius * 0.14f, y - radius * 0.12f),
+            radius = radius * 1.06f,
         ),
         topLeft = Offset(x - radius * 0.96f, y - radius * 0.7f),
         size = Size(radius * 1.92f, radius * 1.4f),
     )
+    // Sunlit glossy reflection band across upper left water surface
+    drawOval(
+        color = Color(0xFFE0F2FE).copy(alpha = 0.22f),
+        topLeft = Offset(x - radius * 0.62f, y - radius * 0.46f),
+        size = Size(radius * 0.86f, radius * 0.34f),
+    )
     // Gentle moving concentric ripples
     drawOval(
-        color = Color.White.copy(alpha = 0.28f + ripple1 * 0.22f),
+        color = Color.White.copy(alpha = 0.30f + ripple1 * 0.22f),
         topLeft = Offset(x - radius * (0.38f + ripple1 * 0.24f), y - radius * (0.26f + ripple1 * 0.16f)),
         size = Size(radius * (0.76f + ripple1 * 0.48f), radius * (0.52f + ripple1 * 0.32f)),
         style = Stroke(width = 3f),
     )
     drawOval(
-        color = Color(0xFFE0F2FE).copy(alpha = 0.22f + ripple2 * 0.2f),
+        color = Color(0xFFE0F2FE).copy(alpha = 0.24f + ripple2 * 0.22f),
         topLeft = Offset(x - radius * (0.24f + ripple2 * 0.2f), y - radius * (0.16f + ripple2 * 0.14f)),
         size = Size(radius * (0.48f + ripple2 * 0.4f), radius * (0.32f + ripple2 * 0.28f)),
         style = Stroke(width = 2.5f),
     )
     // Sunlit sparkle glints dancing across water surface
-    for (i in 0 until 4) {
-        val sx = x + sin(worldTime * 1.9f + variant + i * 2.1f) * radius * 0.55f
-        val sy = y + cos(worldTime * 1.5f + variant + i * 1.8f) * radius * 0.36f
-        val a = (0.3f + 0.5f * sin(worldTime * 3.6f + i * 1.7f)).coerceIn(0f, 1f)
-        drawCircle(Color.White.copy(alpha = a), 4.5f, Offset(sx, sy))
+    for (i in 0 until 6) {
+        val sx = x + sin(worldTime * 1.9f + variant + i * 1.7f) * radius * 0.58f
+        val sy = y + cos(worldTime * 1.5f + variant + i * 1.4f) * radius * 0.38f
+        val a = (0.32f + 0.58f * sin(worldTime * 3.8f + i * 1.9f)).coerceIn(0f, 1f)
+        drawCircle(Color.White.copy(alpha = a), 4.2f, Offset(sx, sy))
     }
 }
 
 private fun DrawScope.drawAnimatedOasisPool(x: Float, y: Float, radius: Float, worldTime: Float, variant: Int) {
     val ripple = 0.5f + 0.5f * sin(worldTime * 3.2f + variant)
-    drawOval(Color(0xFFFCD34D).copy(alpha = 0.5f), Offset(x - radius * 1.18f, y - radius * 0.88f), Size(radius * 2.36f, radius * 1.76f))
+    drawOval(Color(0xFFFCD34D).copy(alpha = 0.55f), Offset(x - radius * 1.2f, y - radius * 0.9f), Size(radius * 2.4f, radius * 1.8f))
+    drawOval(
+        color = Color.White.copy(alpha = 0.25f + ripple * 0.22f),
+        topLeft = Offset(x - radius * 1.04f, y - radius * 0.76f),
+        size = Size(radius * 2.08f, radius * 1.52f),
+        style = Stroke(width = 2.8f),
+    )
     drawOval(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFF22D3EE), Color(0xFF0284C7)),
-            center = Offset(x, y),
+            colors = listOf(Color(0xFF67E8F9), Color(0xFF22D3EE), Color(0xFF0284C7)),
+            center = Offset(x - radius * 0.1f, y - radius * 0.1f),
             radius = radius,
         ),
         topLeft = Offset(x - radius, y - radius * 0.72f),
         size = Size(radius * 2f, radius * 1.44f),
     )
     drawOval(
-        color = Color.White.copy(alpha = 0.35f + ripple * 0.25f),
+        color = Color.White.copy(alpha = 0.36f + ripple * 0.25f),
         topLeft = Offset(x - radius * (0.45f + ripple * 0.16f), y - radius * (0.28f + ripple * 0.1f)),
         size = Size(radius * (0.9f + ripple * 0.32f), radius * (0.56f + ripple * 0.2f)),
         style = Stroke(width = 2.5f),
     )
+    for (i in 0 until 3) {
+        val sx = x + sin(worldTime * 2.2f + variant + i * 2.3f) * radius * 0.5f
+        val sy = y + cos(worldTime * 1.8f + variant + i * 1.9f) * radius * 0.32f
+        drawCircle(Color.White.copy(alpha = 0.55f), 3.6f, Offset(sx, sy))
+    }
 }
 
 private fun DrawScope.drawWoodenBridge(x: Float, y: Float, spanRadius: Float, horizontal: Boolean) {

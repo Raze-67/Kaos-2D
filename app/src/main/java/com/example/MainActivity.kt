@@ -421,9 +421,9 @@ private fun KaosAuthGate() {
                         }
                     }
                 },
-                onLocalLogin = { name, code ->
+                onLocalLogin = { email, code ->
                     scope.launch {
-                        when (val res = localRepo.loginAccount(name, code)) {
+                        when (val res = localRepo.loginAccount(email, code)) {
                             is AuthResult.Success -> {
                                 authError = null
                                 localSessionActive = true
@@ -432,9 +432,9 @@ private fun KaosAuthGate() {
                         }
                     }
                 },
-                onLocalRegister = { name, code ->
+                onLocalRegister = { email, name, code ->
                     scope.launch {
-                        when (val res = localRepo.registerAccount(name, name, code)) {
+                        when (val res = localRepo.registerAccount(email, name, code)) {
                             is AuthResult.Success -> {
                                 authError = null
                                 localSessionActive = true
@@ -479,6 +479,12 @@ private fun AuthenticatedKaosApp(
     val matchResult by vm.matchResult.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val economy by vm.economy.collectAsStateWithLifecycle()
+    val savedSelectedSubjects by vm.selectedSubjects.collectAsStateWithLifecycle()
+    val savedSemester by vm.selectedSemester.collectAsStateWithLifecycle()
+    val lanHostIp by vm.lanHostIp.collectAsStateWithLifecycle()
+    val pickaxeStyle by vm.pickaxeStyle.collectAsStateWithLifecycle()
+    val gliderStyle by vm.gliderStyle.collectAsStateWithLifecycle()
+    val contrailStyle by vm.contrailStyle.collectAsStateWithLifecycle()
     var showSettingsModal by remember { mutableStateOf(false) }
     var showOrbxShopModal by remember { mutableStateOf(false) }
 
@@ -518,6 +524,17 @@ private fun AuthenticatedKaosApp(
                     orbxBalance = economy.balance,
                     onOpenOrbxShop = { showOrbxShopModal = true },
                     onOpenSettings = { showSettingsModal = true },
+                    savedSelectedSubjects = savedSelectedSubjects,
+                    savedSemester = savedSemester,
+                    isCloudSignedIn = vm.isCloudSignedIn,
+                    lanHostIp = lanHostIp,
+                    onJoinLanByCodeAndIp = vm::joinLanLobby,
+                    selectedPickaxe = pickaxeStyle,
+                    selectedGlider = gliderStyle,
+                    selectedContrail = contrailStyle,
+                    onSelectPickaxe = vm::selectPickaxeStyle,
+                    onSelectGlider = vm::selectGliderStyle,
+                    onSelectContrail = vm::selectContrailStyle,
                 )
             }
 
@@ -553,6 +570,7 @@ private fun AuthenticatedKaosApp(
                         onToggleCamera = vm::toggleCameraMode,
                         onOpenSettings = { showSettingsModal = true },
                         onOpenOrbxShop = { showOrbxShopModal = true },
+                        onStartTeamQuiz = vm::startTeamArenaQuiz,
                         onExitToLobby = vm::goToLobby,
                     )
                     TouchControlsOverlay(
@@ -570,6 +588,7 @@ private fun AuthenticatedKaosApp(
                         onDash = vm::dash,
                         onToggleFocusCharge = vm::toggleFocusCharge,
                         onUseCard = vm::useSupportCard,
+                        onSwingPickaxe = vm::swingPickaxe,
                     )
 
                     // Match Phase Overlays: Warm-Up Lobby, Sibertron Plane, Parachute Skydiving
@@ -586,6 +605,7 @@ private fun AuthenticatedKaosApp(
                             SibertronAircraftOverlay(
                                 hud = hud,
                                 onJump = vm::jumpFromAircraft,
+                                onToggleView = vm::toggleSkydivingView,
                                 modifier = Modifier.align(Alignment.BottomCenter),
                             )
                         }
@@ -593,6 +613,7 @@ private fun AuthenticatedKaosApp(
                             ParachuteOverlay(
                                 hud = hud,
                                 onToggleParachute = vm::toggleParachute,
+                                onToggleView = vm::toggleSkydivingView,
                                 modifier = Modifier.align(Alignment.BottomCenter),
                             )
                         }
@@ -658,6 +679,17 @@ private fun AuthenticatedKaosApp(
                     orbxBalance = economy.balance,
                     onOpenOrbxShop = { showOrbxShopModal = true },
                     onOpenSettings = { showSettingsModal = true },
+                    savedSelectedSubjects = savedSelectedSubjects,
+                    savedSemester = savedSemester,
+                    isCloudSignedIn = vm.isCloudSignedIn,
+                    lanHostIp = lanHostIp,
+                    onJoinLanByCodeAndIp = vm::joinLanLobby,
+                    selectedPickaxe = pickaxeStyle,
+                    selectedGlider = gliderStyle,
+                    selectedContrail = contrailStyle,
+                    onSelectPickaxe = vm::selectPickaxeStyle,
+                    onSelectGlider = vm::selectGliderStyle,
+                    onSelectContrail = vm::selectContrailStyle,
                 )
             }
         }
